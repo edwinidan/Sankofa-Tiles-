@@ -24,10 +24,7 @@ Future<StorageService> _storage(Map<String, Object> values) async {
   return storage;
 }
 
-Widget _scopedApp({
-  required StorageService storage,
-  required Widget child,
-}) {
+Widget _scopedApp({required StorageService storage, required Widget child}) {
   return ProviderScope(
     overrides: [
       storageServiceProvider.overrideWithValue(storage),
@@ -39,10 +36,7 @@ Widget _scopedApp({
   );
 }
 
-Widget _routerApp({
-  required StorageService storage,
-  required GoRouter router,
-}) {
+Widget _routerApp({required StorageService storage, required GoRouter router}) {
   return ProviderScope(
     overrides: [
       storageServiceProvider.overrideWithValue(storage),
@@ -75,10 +69,7 @@ void main() {
           path: '/',
           builder: (_, __) => const Scaffold(body: Text('Home')),
         ),
-        GoRoute(
-          path: '/tutorial',
-          builder: (_, __) => const TutorialScreen(),
-        ),
+        GoRoute(path: '/tutorial', builder: (_, __) => const TutorialScreen()),
       ],
     );
 
@@ -98,8 +89,8 @@ void main() {
       _scopedApp(storage: storage, child: const HomeScreen()),
     );
 
-    expect(find.text('LEVEL 2'), findsOneWidget);
-    expect(find.text('CONTINUE'), findsOneWidget);
+    expect(find.text('Level 2'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-continue')), findsOneWidget);
   });
 
   testWidgets('locked pre-level cannot be started', (tester) async {
@@ -124,8 +115,9 @@ void main() {
     expect(find.text('PLAY'), findsOneWidget);
   });
 
-  testWidgets('chapter recap is optional and remains accessible from results',
-      (tester) async {
+  testWidgets('chapter recap is optional and remains accessible from results', (
+    tester,
+  ) async {
     final storage = await _storage({
       'completed_19': true,
       for (final tileId in tileIdsUnlockedThroughLevel(20))
@@ -156,8 +148,9 @@ void main() {
         GoRoute(
           path: '/chapter-complete/:levelId',
           builder: (_, state) => ChapterCompleteScreen(
-            completedLevelId:
-                int.parse(state.pathParameters['levelId'] ?? '20'),
+            completedLevelId: int.parse(
+              state.pathParameters['levelId'] ?? '20',
+            ),
           ),
         ),
       ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_text_styles.dart';
+import '../core/theme/game_skin.dart';
 import '../core/theme/sankofa_game_theme.dart';
 
 class KenteButton extends StatelessWidget {
@@ -30,8 +31,8 @@ class KenteButton extends StatelessWidget {
         child: ElevatedButton(
           onPressed: onTap,
           style: ElevatedButton.styleFrom(
-            backgroundColor: SankofaGameTheme.appParchment,
-            foregroundColor: SankofaGameTheme.darkText,
+            backgroundColor: context.skin.panel,
+            foregroundColor: SankofaGameTheme.parchmentLight,
             disabledBackgroundColor:
                 SankofaGameTheme.appParchmentDark.withValues(alpha: 0.62),
             disabledForegroundColor: SankofaGameTheme.mutedText,
@@ -66,12 +67,12 @@ class KenteButton extends StatelessWidget {
                         ? AppTextStyles.labelSmall.copyWith(
                             fontSize: 13,
                             color: onTap != null
-                                ? SankofaGameTheme.darkText
+                                ? SankofaGameTheme.parchmentLight
                                 : SankofaGameTheme.mutedText,
                           )
                         : AppTextStyles.archiveButtonText.copyWith(
                             color: onTap != null
-                                ? SankofaGameTheme.darkText
+                                ? SankofaGameTheme.parchmentLight
                                 : SankofaGameTheme.mutedText,
                           )),
               ],

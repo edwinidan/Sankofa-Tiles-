@@ -17,6 +17,7 @@ import 'package:sankofa_tiles/models/level_model.dart';
 import 'package:sankofa_tiles/models/tile_model.dart';
 import 'package:sankofa_tiles/providers/admob_provider.dart';
 import 'package:sankofa_tiles/providers/game_provider.dart';
+import 'package:sankofa_tiles/providers/monetization_provider.dart';
 import 'package:sankofa_tiles/providers/progress_provider.dart';
 import 'package:sankofa_tiles/providers/settings_provider.dart';
 import 'package:sankofa_tiles/screens/daily/daily_reward_screen.dart';
@@ -907,6 +908,52 @@ void main() {
       await tester.pump();
 
       expect(ads.rewardedPlacements, isEmpty);
+    });
+
+    testWidgets('Shop shows offline and unavailable product states',
+        (tester) async {
+      final container = await _pumpProvidedScreen(
+        tester,
+        storage: _MemoryStorage(),
+        ads: _FakeAdMobService(),
+        child: const ShopScreen(),
+      );
+      addTearDown(container.dispose);
+      final service = container.read(monetizationServiceProvider);
+      service.setOfflineForTesting(true);
+      container.read(monetizationProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Shop is offline'), findsOneWidget);
+      expect(find.text('Watch Ad'), findsNothing);
+      service.setOfflineForTesting(false);
+      service.setProductsAvailableForTesting(false);
+      container.read(monetizationProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Products are unavailable'), findsOneWidget);
+      expect(find.text('Starter Pack'), findsNothing);
+    });
+
+    testWidgets('Shop Gift allows retry after an unfinished ad', (tester) async {
+      final storage = _MemoryStorage();
+      final ads = _FakeAdMobService()..rewardedCompleter = Completer<bool>();
+      final container = await _pumpProvidedScreen(
+        tester,
+        storage: storage,
+        ads: ads,
+        child: const ShopScreen(),
+      );
+      addTearDown(container.dispose);
+      await tester.tap(find.text('Watch Ad'));
+      await tester.pump();
+      expect(find.text('Loading…'), findsOneWidget);
+      ads.rewardedCompleter!.complete(false);
+      await tester.pumpAndSettle();
+      expect(storage.getCowries(), 0);
+      expect(find.text('3 of 3 remaining today'), findsOneWidget);
+      ads.rewardedCompleter = null;
+      await tester.tap(find.text('Watch Ad'));
+      await tester.pumpAndSettle();
+      expect(storage.getCowries(), 25);
     });
 
     testWidgets('Shop Gift shows remaining claims and blocks the fourth claim',

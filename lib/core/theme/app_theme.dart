@@ -1,22 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'game_skin.dart';
 import 'sankofa_game_theme.dart';
 
 class AppTheme {
-  static ThemeData get darkTheme => ThemeData(
+  static ThemeData darkTheme(GameSkin skin) => ThemeData(
         useMaterial3: true,
+        extensions: [skin],
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: SankofaGameTheme.backgroundTop,
-        colorScheme: const ColorScheme.dark(
+        scaffoldBackgroundColor: skin.dark,
+        colorScheme: ColorScheme.dark(
           primary: SankofaGameTheme.antiqueGold,
           secondary: SankofaGameTheme.mutedGold,
-          surface: SankofaGameTheme.boardSurface,
+          surface: skin.card,
           onPrimary: SankofaGameTheme.darkText,
           onSecondary: SankofaGameTheme.darkText,
           onSurface: SankofaGameTheme.parchmentLight,
         ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: SankofaGameTheme.backgroundTop,
+        appBarTheme: AppBarTheme(
+          backgroundColor: skin.dark,
           foregroundColor: SankofaGameTheme.antiqueGold,
           elevation: 0,
           centerTitle: true,
@@ -64,7 +66,7 @@ class AppTheme {
             if (states.contains(WidgetState.selected)) {
               return SankofaGameTheme.mutedGold;
             }
-            return SankofaGameTheme.boardSurfaceAlt;
+            return skin.glow;
           }),
         ),
       );

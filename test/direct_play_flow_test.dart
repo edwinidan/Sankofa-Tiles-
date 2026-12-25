@@ -46,19 +46,26 @@ Future<StorageService> _storage({String style = 'classic'}) async {
 }
 
 typedef _Harness = ({GoRouter router, ProviderContainer container});
-Future<_Harness> _mount(WidgetTester tester, StorageService storage,
-    {String route = '/'}) async {
+Future<_Harness> _mount(
+  WidgetTester tester,
+  StorageService storage, {
+  String route = '/',
+}) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  final container = ProviderContainer(overrides: [
-    storageServiceProvider.overrideWithValue(storage),
-    audioServiceProvider.overrideWithValue(_SilentAudio()),
-  ]);
+  final container = ProviderContainer(
+    overrides: [
+      storageServiceProvider.overrideWithValue(storage),
+      audioServiceProvider.overrideWithValue(_SilentAudio()),
+    ],
+  );
   final router = createAppRouter(storage, initialLocation: route);
-  await tester.pumpWidget(UncontrolledProviderScope(
-    container: container,
-    child: MaterialApp.router(routerConfig: router),
-  ));
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
   await tester.pumpAndSettle();
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
@@ -79,6 +86,27 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   kRunningTests = true;
 
+  for (final id in [2, 9]) {
+    testWidgets(
+      'Journey launches selected level $id and blocks locked levels',
+      (tester) async {
+        final app = await _mount(tester, await _storage());
+        await _tap(tester, find.text('Journey'));
+        await _tap(tester, find.text('10'));
+        expect(find.byType(GameScreen), findsNothing);
+        await _tap(tester, find.text('$id'));
+        expect(app.container.read(gameProvider).levelId, id);
+        expect(
+          tester
+              .widget<GameScreen>(find.byType(GameScreen))
+              .launchConfig
+              .launchMode,
+          GameLaunchMode.normalProgression,
+        );
+      },
+    );
+  }
+
   test('new launch configurations default to Relaxed', () {
     const config = GameLaunchConfig(
       levelId: 2,
@@ -89,45 +117,57 @@ void main() {
 
   for (final route in ['/game/2', '/level/2']) {
     testWidgets(
-        '$route opens the requested board in Relaxed despite an old Classic preference',
-        (tester) async {
-      final app = await _mount(tester, await _storage(), route: route);
-      expect(app.router.routeInformationProvider.value.uri.path, '/game/2');
-      expect(find.byType(PreLevelScreen), findsNothing);
-      expect(find.byType(GameScreen), findsOneWidget);
-      final state = app.container.read(gameProvider);
-      expect(state.levelId, 2,
+      '$route opens the requested board in Relaxed despite an old Classic preference',
+      (tester) async {
+        final app = await _mount(tester, await _storage(), route: route);
+        expect(app.router.routeInformationProvider.value.uri.path, '/game/2');
+        expect(find.byType(PreLevelScreen), findsNothing);
+        expect(find.byType(GameScreen), findsOneWidget);
+        final state = app.container.read(gameProvider);
+        expect(
+          state.levelId,
+          2,
           reason:
-              'Must replay selected Level 2, rather than next unfinished Level 9');
-      expect(state.difficulty, DifficultyMode.relaxed);
-      expect(state.status, GameStatus.playing);
-      expect(tester.takeException(), isNull);
-    });
+              'Must replay selected Level 2, rather than next unfinished Level 9',
+        );
+        expect(state.difficulty, DifficultyMode.relaxed);
+        expect(state.status, GameStatus.playing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  testWidgets('Home starts its board immediately without a mode selector',
-      (tester) async {
+  testWidgets('Home starts its board immediately without a mode selector', (
+    tester,
+  ) async {
     final storage = await _storage();
     final app = await _mount(tester, storage);
     expect(find.text('Classic'), findsNothing);
     expect(find.text('Relaxed'), findsNothing);
-    await _tap(tester, find.text('CONTINUE'));
+    await _tap(tester, find.byKey(const ValueKey('home-continue')));
     expect(tester.widget<GameScreen>(find.byType(GameScreen)).levelId, 9);
     expect(app.container.read(gameProvider).difficulty, DifficultyMode.relaxed);
     expect(find.byType(PreLevelScreen), findsNothing);
   });
 
   testWidgets(
-      'Journey opens completed levels in Relaxed without a mode selector',
-      (tester) async {
-    final app = await _mount(tester, await _storage(style: 'relaxed'),
-        route: '/journey');
-    expect(find.text('Classic'), findsNothing);
-    expect(find.text('Relaxed'), findsNothing);
-    await _tap(tester, find.text('2'));
-    expect(tester.widget<GameScreen>(find.byType(GameScreen)).levelId, 2);
-    expect(app.container.read(gameProvider).difficulty, DifficultyMode.relaxed);
-  });
+    'Journey opens completed levels in Relaxed without a mode selector',
+    (tester) async {
+      final app = await _mount(
+        tester,
+        await _storage(style: 'relaxed'),
+        route: '/journey',
+      );
+      expect(find.text('Classic'), findsNothing);
+      expect(find.text('Relaxed'), findsNothing);
+      await _tap(tester, find.text('2'));
+      expect(tester.widget<GameScreen>(find.byType(GameScreen)).levelId, 2);
+      expect(
+        app.container.read(gameProvider).difficulty,
+        DifficultyMode.relaxed,
+      );
+    },
+  );
 
   testWidgets('locked direct links do not open a game', (tester) async {
     await _mount(tester, await _storage(), route: '/game/10');
@@ -135,19 +175,22 @@ void main() {
     expect(find.byType(GameScreen), findsNothing);
   });
 
-  testWidgets('Resume preserves a saved Classic board and its progress',
-      (tester) async {
+  testWidgets('Resume preserves a saved Classic board and its progress', (
+    tester,
+  ) async {
     final storage = await _storage(style: 'relaxed');
-    await storage.saveActiveGame(GameState.initial().copyWith(
-      levelId: 2,
-      difficulty: DifficultyMode.normal,
-      status: GameStatus.playing,
-      score: 500,
-      moves: 7,
-      tiles: [TileModel(uid: 'saved', def: kAllTiles.first, row: 0, col: 0)],
-    ));
+    await storage.saveActiveGame(
+      GameState.initial().copyWith(
+        levelId: 2,
+        difficulty: DifficultyMode.normal,
+        status: GameStatus.playing,
+        score: 500,
+        moves: 7,
+        tiles: [TileModel(uid: 'saved', def: kAllTiles.first, row: 0, col: 0)],
+      ),
+    );
     final app = await _mount(tester, storage);
-    await _tap(tester, find.text('RESUME'));
+    await _tap(tester, find.byKey(const ValueKey('home-continue')));
     final state = app.container.read(gameProvider);
     expect(state.levelId, 2);
     expect(state.difficulty, DifficultyMode.normal);
@@ -158,44 +201,52 @@ void main() {
 
   for (final result in [
     (GameStatus.won, 'REPLAY'),
-    (GameStatus.lost, 'RETRY')
+    (GameStatus.lost, 'RETRY'),
   ]) {
-    testWidgets('${result.$2} starts a fresh Relaxed board after Classic',
-        (tester) async {
+    testWidgets('${result.$2} starts a fresh Relaxed board after Classic', (
+      tester,
+    ) async {
       final storage = await _storage();
       final app = await _mount(tester, storage);
-      app.router.go('/result',
-          extra: GameResultConfig(
-            gameState: GameState.initial().copyWith(
-              levelId: 2,
-              status: result.$1,
-              difficulty: DifficultyMode.normal,
-              score: 1500,
-            ),
-            launchConfig: const GameLaunchConfig(
-              levelId: 2,
-              launchMode: GameLaunchMode.normalProgression,
-              difficulty: DifficultyMode.normal,
-            ),
-          ));
+      app.router.go(
+        '/result',
+        extra: GameResultConfig(
+          gameState: GameState.initial().copyWith(
+            levelId: 2,
+            status: result.$1,
+            difficulty: DifficultyMode.normal,
+            score: 1500,
+          ),
+          launchConfig: const GameLaunchConfig(
+            levelId: 2,
+            launchMode: GameLaunchMode.normalProgression,
+            difficulty: DifficultyMode.normal,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await _tap(tester, find.text(result.$2));
       expect(find.byType(PreLevelScreen), findsNothing);
       final state = app.container.read(gameProvider);
       expect(state.levelId, 2);
-      expect(state.difficulty, DifficultyMode.relaxed,
-          reason: 'Replay/retry moves a finished Classic game to Relaxed');
+      expect(
+        state.difficulty,
+        DifficultyMode.relaxed,
+        reason: 'Replay/retry moves a finished Classic game to Relaxed',
+      );
       expect(state.status, GameStatus.playing);
     });
   }
 
-  testWidgets('game settings pause and resume without a mode switch',
-      (tester) async {
+  testWidgets('game settings pause and resume without a mode switch', (
+    tester,
+  ) async {
     final storage = await _storage();
     final app = await _mount(tester, storage, route: '/game/2');
     final notifier = app.container.read(gameProvider.notifier);
     notifier.replaceStateForTesting(
-        app.container.read(gameProvider).copyWith(score: 500, moves: 3));
+      app.container.read(gameProvider).copyWith(score: 500, moves: 3),
+    );
     await tester.pump();
     await _tap(tester, find.byTooltip('Settings'));
     expect(app.container.read(gameProvider).status, GameStatus.paused);

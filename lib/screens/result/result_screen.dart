@@ -11,6 +11,7 @@ import '../../core/constants/tile_data.dart';
 import '../../core/economy/economy_models.dart';
 import '../../core/scoring/level_scoring.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/theme/game_skin.dart';
 import '../../core/theme/sankofa_game_theme.dart';
 import '../../core/utils/analytics_service.dart';
 import '../../core/utils/audio_service.dart';
@@ -54,7 +55,7 @@ Future<void> showDebugUnlockRevealPreview(
   await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    barrierColor: SankofaGameTheme.backgroundTop.withValues(alpha: 0.88),
+    barrierColor: context.skin.dark.withValues(alpha: 0.88),
     builder: (_) => _UnlockRevealDialog(
       tile: tile,
       currentIndex: 1,
@@ -207,7 +208,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
         final skipRemaining = await showDialog<bool>(
           context: context,
           barrierDismissible: false,
-          barrierColor: SankofaGameTheme.backgroundTop.withValues(alpha: 0.88),
+          barrierColor: context.skin.dark.withValues(alpha: 0.88),
           builder: (dialogContext) {
             return _UnlockRevealDialog(
               tile: tile,
@@ -249,7 +250,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
         if (!didPop) context.go(backLocation);
       },
       child: Scaffold(
-        backgroundColor: SankofaGameTheme.backgroundTop,
+        backgroundColor: context.skin.dark,
         bottomNavigationBar: isWin ? _buildPersistentWinActions(context) : null,
         body: SankofaBackground(
           child: SafeArea(
@@ -897,7 +898,7 @@ class _ChapterProgressCard extends ConsumerWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         children: [
           Row(
@@ -922,7 +923,7 @@ class _ChapterProgressCard extends ConsumerWidget {
           const SizedBox(height: 6),
           LinearProgressIndicator(
             value: levelCount == 0 ? 0 : completed / levelCount,
-            backgroundColor: SankofaGameTheme.boardEdge,
+            backgroundColor: context.skin.middle,
             valueColor: const AlwaysStoppedAnimation<Color>(
               SankofaGameTheme.antiqueGold,
             ),
@@ -954,7 +955,7 @@ class _RewardReveal extends StatelessWidget {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: SankofaGameTheme.darkPanelDecoration(disabled: true),
+        decoration: SankofaGameTheme.darkPanelDecoration(context.skin, disabled: true),
         child: Text(
           'Revealing rewards...',
           style: AppTextStyles.bodyMedium.copyWith(
@@ -985,7 +986,7 @@ class _RewardReveal extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: SankofaGameTheme.darkPanelDecoration(emphasized: true),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin, emphasized: true),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1592,7 +1593,7 @@ class _RewardedCowriesButton extends StatelessWidget {
     final enabled = onTap != null;
     final radius = BorderRadius.circular(15);
     final foreground = enabled
-        ? const Color(0xFF1E291F)
+        ? context.skin.dark
         : SankofaGameTheme.mutedText.withValues(alpha: 0.82);
 
     return Semantics(
@@ -1811,7 +1812,7 @@ class _RetryAssistRewardState extends ConsumerState<_RetryAssistReward> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: SankofaGameTheme.darkPanelDecoration(emphasized: true),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin, emphasized: true),
       child: Column(
         children: [
           Text(
@@ -1954,7 +1955,7 @@ class _PersistentActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: SankofaGameTheme.backgroundTop,
+        color: context.skin.dark,
         border: Border(
           top: BorderSide(
             color: SankofaGameTheme.antiqueGold.withValues(alpha: 0.28),

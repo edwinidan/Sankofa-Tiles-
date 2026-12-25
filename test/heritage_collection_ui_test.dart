@@ -32,6 +32,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Next heritage tile: Kwame Nkrumah'), findsOneWidget);
+      await tester.ensureVisible(find.text('Preview portrait'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Preview portrait'));
       await tester.pumpAndSettle();
       expect(find.text('Ghana Heritage'), findsOneWidget);

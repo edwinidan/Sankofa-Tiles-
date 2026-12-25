@@ -17,8 +17,8 @@ class SettingsBannerAd extends ConsumerStatefulWidget {
 
 class _SettingsBannerAdState extends ConsumerState<SettingsBannerAd> {
   BannerAd? _ad;
-  int? _loadedWidth;
-  int? _loadingWidth;
+  // Remember failed attempts too, to avoid requesting on every rebuild.
+  int? _requestedWidth;
   int _loadGeneration = 0;
 
   @override
@@ -44,7 +44,7 @@ class _SettingsBannerAdState extends ConsumerState<SettingsBannerAd> {
         if (width <= 0) return const SizedBox.shrink();
 
         final ad = _ad;
-        if (ad != null && _loadedWidth == width) {
+        if (ad != null && _requestedWidth == width) {
           return Padding(
             padding: const EdgeInsets.only(top: 28, bottom: 4),
             child: Center(
@@ -57,7 +57,7 @@ class _SettingsBannerAdState extends ConsumerState<SettingsBannerAd> {
           );
         }
 
-        if (_loadingWidth != width) {
+        if (_requestedWidth != width) {
           _clearBanner();
           unawaited(_loadBanner(width));
         }
@@ -68,7 +68,7 @@ class _SettingsBannerAdState extends ConsumerState<SettingsBannerAd> {
 
   Future<void> _loadBanner(int width) async {
     final generation = ++_loadGeneration;
-    _loadingWidth = width;
+    _requestedWidth = width;
 
     final ad =
         await ref.read(adMobServiceProvider).loadAnchoredAdaptiveBannerAd(
@@ -80,17 +80,17 @@ class _SettingsBannerAdState extends ConsumerState<SettingsBannerAd> {
       return;
     }
 
-    setState(() {
-      _ad = ad;
-      _loadedWidth = ad == null ? null : width;
-      _loadingWidth = null;
-    });
+    if (ad == null) return;
+    if (ad.size.width > width) {
+      await ad.dispose();
+      return;
+    }
+    setState(() => _ad = ad);
   }
 
   void _clearBanner() {
     _loadGeneration++;
-    _loadingWidth = null;
-    _loadedWidth = null;
+    _requestedWidth = null;
     _ad?.dispose();
     _ad = null;
   }

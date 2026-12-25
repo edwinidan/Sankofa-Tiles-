@@ -1,14 +1,15 @@
-import '../../widgets/next_collection_unlock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/tile_data.dart';
-import '../../core/router/navigation_helpers.dart';
-import '../../core/theme/app_text_styles.dart';
-import '../../core/theme/sankofa_game_theme.dart';
+import '../../core/constants/tile_unlock_data.dart';
+import '../../core/theme/game_skin.dart';
+import '../../core/theme/game_menu_theme.dart';
+import '../../widgets/game_menu_components.dart';
+import '../../widgets/menu/menu_screen.dart';
+import '../../widgets/next_collection_unlock.dart';
 import '../../models/tile_model.dart';
 import '../../providers/economy_provider.dart';
 import '../game/widgets/tile_widget.dart';
-import '../../widgets/sankofa_background.dart';
 import '../../widgets/tile_back.dart';
 
 class TilePreviewScreen extends ConsumerStatefulWidget {
@@ -24,8 +25,10 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
   static const _thumbnailHorizontalPadding = 12.0;
 
   late final PageController _previewController;
+  final _previewKey = GlobalKey();
   late final ScrollController _thumbnailController;
   late int _selectedIndex;
+  final _lastSelection = <bool, int>{};
 
   @override
   void initState() {
@@ -34,7 +37,7 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
     _selectedIndex = initialIndex >= 0 ? initialIndex : 0;
     _previewController = PageController(initialPage: _selectedIndex);
     _thumbnailController = ScrollController();
-    _scrollSelectedThumbnailIntoView();
+    _scrollSelectedThumbnailIntoView(initial: true);
   }
 
   @override
@@ -50,10 +53,16 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
       return;
     }
 
+    final distance = (index - _selectedIndex).abs();
+    _lastSelection[kAllTiles[_selectedIndex].isHeritage] = _selectedIndex;
     setState(() => _selectedIndex = index);
     _scrollSelectedThumbnailIntoView();
 
     if (animatePreview && _previewController.hasClients) {
+      if (distance > 1 || MediaQuery.disableAnimationsOf(context)) {
+        _previewController.jumpToPage(index);
+        return;
+      }
       _previewController.animateToPage(
         index,
         duration: const Duration(milliseconds: 220),
@@ -62,36 +71,27 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
     }
   }
 
-  void _scrollSelectedThumbnailIntoView() {
+  void _scrollSelectedThumbnailIntoView({bool initial = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_thumbnailController.hasClients) return;
-
-      final viewportWidth = _thumbnailController.position.viewportDimension;
-      final currentOffset = _thumbnailController.offset;
-      final itemStart = _thumbnailHorizontalPadding +
-          _selectedIndex * (_thumbnailWidth + _thumbnailSpacing);
-      final itemEnd = itemStart + _thumbnailWidth;
-
-      double? targetOffset;
-      if (itemStart < currentOffset) {
-        targetOffset = itemStart - _thumbnailHorizontalPadding;
-      } else if (itemEnd > currentOffset + viewportWidth) {
-        targetOffset = itemEnd - viewportWidth + _thumbnailHorizontalPadding;
-      }
-
-      if (targetOffset == null) return;
-
-      final clampedOffset = targetOffset
-          .clamp(
-            _thumbnailController.position.minScrollExtent,
-            _thumbnailController.position.maxScrollExtent,
-          )
-          .toDouble();
-      _thumbnailController.animateTo(
-        clampedOffset,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+      final position = _thumbnailController.position;
+      final center =
+          _thumbnailHorizontalPadding +
+          _selectedIndex * (_thumbnailWidth + _thumbnailSpacing) +
+          _thumbnailWidth / 2;
+      final offset = (center - position.viewportDimension / 2).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
       );
+      if (initial || MediaQuery.disableAnimationsOf(context)) {
+        _thumbnailController.jumpTo(offset);
+      } else {
+        _thumbnailController.animateTo(
+          offset,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
     });
   }
 
@@ -104,39 +104,69 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
     final nextUnlock = ref.watch(nextCollectionUnlockProvider);
     final isNextPreview = nextUnlock?.tileId == def.id;
 
-    return Scaffold(
-      backgroundColor: SankofaGameTheme.backgroundTop,
-      appBar: AppBar(
-        backgroundColor: SankofaGameTheme.backgroundTop,
-        surfaceTintColor: Colors.transparent,
-        title: Text(
-          'Tile Collection',
-          style: AppTextStyles.displaySmall.copyWith(
-            color: SankofaGameTheme.antiqueGold,
-          ),
-        ),
-        iconTheme: const IconThemeData(
-          color: SankofaGameTheme.parchmentLight,
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios),
-          onPressed: () => safeBack(context),
-        ),
-      ),
-      body: SankofaBackground(
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
+    final unlockLevel = unlockLevelForTileId(def.id);
+    final heritageStart = kAllTiles.indexWhere((tile) => tile.isHeritage);
+    final category = def.isHeritage
+        ? kHeritageTiles
+        : kAllTiles.take(heritageStart);
+    final owned = category
+        .where((tile) => economy.unlockedCollectionIds.contains(tile.id))
+        .length;
+    final requirement = unlockLevel == null
+        ? 'Unlock through the Grand Archive'
+        : 'Clear Level $unlockLevel to unlock';
+    return GameMenuScreen(
+      title: 'Tile Collection',
+      artwork: const GameCollectionTiles(),
+      child: Column(
+        children: [
+          GamePanel(
+            padding: const EdgeInsets.all(12),
             child: Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: NextCollectionUnlock(onPreview: (id) {
-                    _selectTile(kAllTiles.indexWhere((tile) => tile.id == id));
-                  }),
+                Row(
+                  spacing: 6,
+                  children: [
+                    for (final heritage in [false, true])
+                      Expanded(
+                        child: Semantics(
+                          selected: heritage == def.isHeritage,
+                          child: GamePrimaryButton(
+                            label: heritage ? 'Heritage' : 'Adinkra',
+                            height: 48,
+                            tone: def.isHeritage == heritage
+                                ? GameTone.collection
+                                : GameTone.secondary,
+                            onPressed: () {
+                              if (heritage != def.isHeritage) {
+                                _selectTile(
+                                  _lastSelection[heritage] ??
+                                      (heritage ? heritageStart : 0),
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '$owned of ${category.length} collected',
+                  style: context.skin.body,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: GameProgressBar(
+                    value: owned / category.length,
+                    label: 'Collection progress',
+                  ),
                 ),
                 SizedBox(
-                  height: 240,
+                  key: _previewKey,
+                  height: 174,
                   child: PageView.builder(
                     key: const ValueKey('tile-preview-page-view'),
                     controller: _previewController,
@@ -145,18 +175,21 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
                         _selectTile(index, animatePreview: false),
                     itemBuilder: (context, index) {
                       final previewDef = kAllTiles[index];
-                      final previewUnlocked =
-                          economy.unlockedCollectionIds.contains(previewDef.id);
-                      final previewTile =
-                          TileModel(def: previewDef, row: 0, col: 0);
+                      final previewUnlocked = economy.unlockedCollectionIds
+                          .contains(previewDef.id);
+                      final previewTile = TileModel(
+                        def: previewDef,
+                        row: 0,
+                        col: 0,
+                      );
                       final previewAssetPath = previewDef.assetPath;
-                      final canPreview = previewUnlocked ||
+                      final canPreview =
+                          previewUnlocked ||
                           nextUnlock?.tileId == previewDef.id;
 
                       return Center(
                         child: Container(
-                          margin: const EdgeInsets.fromLTRB(24, 20, 24, 10),
-                          padding: const EdgeInsets.all(22),
+                          padding: const EdgeInsets.all(8),
                           child: canPreview && previewAssetPath != null
                               ? Image.asset(
                                   previewAssetPath,
@@ -165,134 +198,126 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
                                   fit: BoxFit.contain,
                                 )
                               : canPreview
-                                  ? IgnorePointer(
-                                      child: TileWidget(
-                                        tile: previewTile,
-                                        width: 128,
-                                        height: 170,
-                                        showSuitCode: false,
-                                        forceHideName: true,
-                                      ),
-                                    )
-                                  : _LockedCollectionTile(
-                                      isHeritage: previewDef.isHeritage,
-                                      width: 128,
-                                      height: 170,
-                                      lockSize: 38,
-                                    ),
+                              ? IgnorePointer(
+                                  child: TileWidget(
+                                    tile: previewTile,
+                                    width: 128,
+                                    height: 170,
+                                    showSuitCode: false,
+                                    forceHideName: true,
+                                  ),
+                                )
+                              : _LockedCollectionTile(
+                                  isHeritage: previewDef.isHeritage,
+                                  width: 128,
+                                  height: 170,
+                                  lockSize: 38,
+                                ),
                         ),
                       );
                     },
                   ),
                 ),
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 24),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                  decoration: SankofaGameTheme.darkPanelDecoration(),
-                  child: Column(
-                    children: [
-                      Text(
-                        unlocked || isNextPreview
-                            ? def.name
-                            : def.isHeritage
-                                ? 'Undiscovered Portrait'
-                                : 'Undiscovered Symbol',
-                        style: AppTextStyles.titleLarge.copyWith(
-                          color: SankofaGameTheme.antiqueGold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      if (def.isHeritage && (unlocked || isNextPreview))
-                        Text('Ghana Heritage',
-                            style: AppTextStyles.bodySmall
-                                .copyWith(color: SankofaGameTheme.antiqueGold)),
-                      Text(
-                        unlocked
-                            ? def.meaning
-                            : '${service.collectionUnlockSource(def.id)}${isNextPreview ? (def.isHeritage ? " · Unlock to read their story" : " · Unlock to read its meaning") : ""}',
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: SankofaGameTheme.parchmentLight,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      if (unlocked)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            service.collectionUnlockSource(def.id),
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: SankofaGameTheme.mutedLightText,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                Text(
+                  unlocked || isNextPreview
+                      ? def.name
+                      : def.isHeritage
+                      ? 'Undiscovered Portrait'
+                      : 'Undiscovered Symbol',
+                  style: context.skin.heading,
+                  textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 10),
+                if (def.isHeritage && (unlocked || isNextPreview))
+                  Text('Ghana Heritage', style: context.skin.caption),
+                const SizedBox(height: 4),
+                Text(
+                  unlocked
+                      ? def.meaning
+                      : isNextPreview
+                      ? '$requirement. ${def.isHeritage ? "Unlock to read their story" : "Unlock to read its meaning"}'
+                      : requirement,
+                  style: context.skin.body,
+                  textAlign: TextAlign.center,
+                ),
+                if (unlocked)
+                  Text(
+                    service.collectionUnlockSource(def.id),
+                    style: context.skin.caption,
+                    textAlign: TextAlign.center,
+                  ),
+                const SizedBox(height: 12),
                 Container(
-                  height: 100,
+                  height: 88,
                   decoration: BoxDecoration(
-                    color: SankofaGameTheme.boardSurface,
-                    border: Border.symmetric(
-                      horizontal: BorderSide(
-                        color:
-                            SankofaGameTheme.antiqueGold.withValues(alpha: 0.3),
-                      ),
-                    ),
+                    color: context.skin.ink,
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: ListView.separated(
                     controller: _thumbnailController,
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     itemCount: kAllTiles.length,
                     separatorBuilder: (_, __) => const SizedBox(width: 8),
                     itemBuilder: (context, index) {
                       final t = kAllTiles[index];
                       final isSelected = index == _selectedIndex;
-                      final tileUnlocked =
-                          economy.unlockedCollectionIds.contains(t.id);
-                      return GestureDetector(
-                        key: ValueKey('tile-preview-thumbnail-${t.id}'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _selectTile(index),
-                        child: SizedBox(
-                          width: _thumbnailWidth,
-                          height: double.infinity,
-                          child: Center(
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              padding: const EdgeInsets.all(3),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                border: isSelected
-                                    ? Border.all(
-                                        color: SankofaGameTheme.antiqueGold,
-                                        width: 2.5,
-                                      )
-                                    : Border.all(
-                                        color: Colors.transparent,
-                                        width: 2.5,
-                                      ),
-                              ),
-                              child: IgnorePointer(
-                                child: tileUnlocked
-                                    ? TileWidget(
-                                        tile: TileModel(def: t, row: 0, col: 0),
-                                        width: isSelected ? 50 : 44,
-                                        height: isSelected ? 66 : 58,
-                                      )
-                                    : SizedBox(
-                                        width: isSelected ? 50 : 44,
-                                        height: isSelected ? 66 : 58,
-                                        child: _LockedCollectionTile(
-                                          isHeritage: t.isHeritage,
+                      final tileUnlocked = economy.unlockedCollectionIds
+                          .contains(t.id);
+                      return Semantics(
+                        selected: isSelected,
+                        button: true,
+                        label: tileUnlocked ? t.name : null,
+                        child: GestureDetector(
+                          key: ValueKey('tile-preview-thumbnail-${t.id}'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _selectTile(index),
+                          child: SizedBox(
+                            width: _thumbnailWidth,
+                            height: double.infinity,
+                            child: Center(
+                              child: AnimatedContainer(
+                                duration: GameMotion.duration(
+                                  context,
+                                  const Duration(milliseconds: 150),
+                                ),
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: isSelected
+                                      ? Border.all(
+                                          color: GameMenuTheme.gold,
+                                          width: 2.5,
+                                        )
+                                      : Border.all(
+                                          color: Colors.transparent,
+                                          width: 2.5,
+                                        ),
+                                ),
+                                child: IgnorePointer(
+                                  child: tileUnlocked
+                                      ? TileWidget(
+                                          tile: TileModel(
+                                            def: t,
+                                            row: 0,
+                                            col: 0,
+                                          ),
                                           width: isSelected ? 50 : 44,
                                           height: isSelected ? 66 : 58,
-                                          lockSize: isSelected ? 18 : 16,
+                                        )
+                                      : SizedBox(
+                                          width: isSelected ? 50 : 44,
+                                          height: isSelected ? 66 : 58,
+                                          child: _LockedCollectionTile(
+                                            isHeritage: t.isHeritage,
+                                            width: isSelected ? 50 : 44,
+                                            height: isSelected ? 66 : 58,
+                                            lockSize: isSelected ? 18 : 16,
+                                          ),
                                         ),
-                                      ),
+                                ),
                               ),
                             ),
                           ),
@@ -301,11 +326,23 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
                     },
                   ),
                 ),
-                const SizedBox(height: 16),
               ],
             ),
           ),
-        ),
+          if (nextUnlock != null) ...[
+            const SizedBox(height: 12),
+            NextCollectionUnlock(
+              onPreview: (id) {
+                _selectTile(kAllTiles.indexWhere((tile) => tile.id == id));
+                Scrollable.ensureVisible(
+                  _previewKey.currentContext!,
+                  alignment: .35,
+                  duration: GameMotion.duration(context, GameMotion.panel),
+                );
+              },
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -342,14 +379,14 @@ class _LockedCollectionTile extends StatelessWidget {
             height: lockSize * 1.55,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: SankofaGameTheme.backgroundTop.withValues(alpha: 0.78),
+              color: context.skin.ink.withValues(alpha: 0.78),
               border: Border.all(
-                color: SankofaGameTheme.antiqueGold.withValues(alpha: 0.5),
+                color: GameMenuTheme.gold.withValues(alpha: 0.5),
               ),
             ),
             child: Icon(
               Icons.lock_outline,
-              color: SankofaGameTheme.parchmentLight,
+              color: GameMenuTheme.cream,
               size: lockSize,
             ),
           ),

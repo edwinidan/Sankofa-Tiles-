@@ -24,6 +24,7 @@ flutter run
 
 | Document | Purpose |
 |---|---|
+| [UI redesign progress](docs/menu-redesign-progress.md) | Completed screens, previews, review checklist and proposed next phases |
 | `docs/heritage-tiles.md` | Heritage portraits, debut levels, matching cadence, and artwork credits |
 | `docs/levels-361-380-production-assignment.md` | Latest 20 boards, design constraints, previews, and validation |
 | `docs/LOCAL_REMINDERS.md` | Opt-in local reminder schedule, copy, platform setup, and validation |

@@ -18,8 +18,11 @@ import '../../providers/progress_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/theme/game_skin.dart';
 import '../../core/theme/sankofa_game_theme.dart';
-import '../../widgets/kente_button.dart';
+import '../../core/theme/game_menu_theme.dart';
+import '../../widgets/game_menu_components.dart';
+import '../settings/widgets/settings_controls.dart';
 import 'widgets/board_widget.dart';
 import 'widgets/game_control_dock.dart';
 import 'widgets/game_header.dart';
@@ -28,10 +31,7 @@ import 'widgets/parchment_background.dart';
 class GameScreen extends ConsumerStatefulWidget {
   final GameLaunchConfig launchConfig;
 
-  const GameScreen({
-    super.key,
-    required this.launchConfig,
-  });
+  const GameScreen({super.key, required this.launchConfig});
 
   int get levelId => launchConfig.levelId;
 
@@ -48,10 +48,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   late final Timer _gameTimer;
   bool _reportedReadyFrame = false;
   bool _pausedForLifecycle = false;
-  bool _showingQuitDialog = false;
-  bool _showingSettingsSheet = false;
-
-  bool get _showingModalOverGame => _showingQuitDialog || _showingSettingsSheet;
+  bool _showingModalOverGame = false;
 
   Future<void> _leaveGame() async {
     if (!widget.launchConfig.isDeveloperTest) {
@@ -61,13 +58,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
     if (!mounted) return;
     ref.read(gameProvider.notifier).leaveGame();
-    context.go(
-      widget.launchConfig.isDeveloperTest ? '/developer/levels' : '/',
-    );
+    context.go(widget.launchConfig.isDeveloperTest ? '/developer/levels' : '/');
   }
 
   void _restartLevel() {
-    ref.read(gameProvider.notifier).startLevel(
+    ref
+        .read(gameProvider.notifier)
+        .startLevel(
           widget.levelId,
           DifficultyMode.relaxed,
           isDeveloperTest: widget.launchConfig.isDeveloperTest,
@@ -75,21 +72,24 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   Future<void> _confirmQuit() async {
-    if (_showingQuitDialog) return;
+    if (_showingModalOverGame) return;
 
     final wasPlaying = ref.read(gameProvider).status == GameStatus.playing;
-    setState(() => _showingQuitDialog = true);
+    setState(() => _showingModalOverGame = true);
     if (wasPlaying) {
       ref.read(gameProvider.notifier).pauseGame();
     }
 
-    final shouldQuit = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => _QuitDialog(
-        onResume: () => Navigator.pop(dialogContext, false),
-        onQuit: () => Navigator.pop(dialogContext, true),
-      ),
+    final game = ref.read(gameProvider);
+    final shouldQuit = await _confirm(
+      title: 'Leave Game?',
+      message: widget.launchConfig.isDeveloperTest
+          ? 'Test boards are discarded when you leave.'
+          : game.status == GameStatus.paused && game.tiles.isNotEmpty
+          ? 'Your board is saved. Resume from Home whenever you like.'
+          : 'Return to Home?',
+      cancel: 'Stay',
+      action: 'Leave',
     );
 
     if (!mounted) return;
@@ -98,30 +98,58 @@ class _GameScreenState extends ConsumerState<GameScreen>
       return;
     }
 
-    setState(() => _showingQuitDialog = false);
+    setState(() => _showingModalOverGame = false);
     if (wasPlaying && ref.read(gameProvider).status == GameStatus.paused) {
       ref.read(gameProvider.notifier).resumeGame();
     }
   }
 
+  Future<bool?> _confirm({
+    required String title,
+    required String message,
+    required String cancel,
+    required String action,
+  }) => showGamePanel<bool>(
+    context: context,
+    title: title,
+    closeLabel: 'Cancel $action',
+    builder: (dialog) => Column(
+      children: [
+        Text(message, textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+        GamePrimaryButton(
+          label: cancel,
+          tone: GameTone.secondary,
+          onPressed: () => Navigator.pop(dialog, false),
+        ),
+        const SizedBox(height: 10),
+        GamePrimaryButton(
+          label: action,
+          tone: GameTone.danger,
+          onPressed: () => Navigator.pop(dialog, true),
+        ),
+      ],
+    ),
+  );
+
   Future<void> _confirmRestart() async {
-    ref.read(gameProvider.notifier).pauseGame();
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _ConfirmActionDialog(
-        title: 'Restart Level?',
-        message: 'This board will be rebuilt from the beginning.',
-        confirmLabel: 'Restart',
-        onCancel: () {
-          Navigator.pop(context);
-          ref.read(gameProvider.notifier).resumeGame();
-        },
-        onConfirm: () {
-          Navigator.pop(context);
-          _restartLevel();
-        },
-      ),
+    if (_showingModalOverGame) return;
+    final wasPlaying = ref.read(gameProvider).status == GameStatus.playing;
+    setState(() => _showingModalOverGame = true);
+    if (wasPlaying) ref.read(gameProvider.notifier).pauseGame();
+    final restart = await _confirm(
+      title: 'Restart Level?',
+      message: 'Start this level again with a new board and reset your score?',
+      cancel: 'Cancel',
+      action: 'Restart',
     );
+    if (!mounted) return;
+    setState(() => _showingModalOverGame = false);
+    if (restart == true) {
+      _restartLevel();
+    } else if (wasPlaying) {
+      ref.read(gameProvider.notifier).resumeGame();
+    }
   }
 
   Future<void> _openTutorial() async {
@@ -134,28 +162,24 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   Future<void> _openGameSettings() async {
-    if (_showingSettingsSheet) return;
+    if (_showingModalOverGame) return;
 
     AnalyticsService.logSettingsOpened('game');
     final wasPlaying = ref.read(gameProvider).status == GameStatus.playing;
-    setState(() => _showingSettingsSheet = true);
+    setState(() => _showingModalOverGame = true);
     if (wasPlaying) {
       ref.read(gameProvider.notifier).pauseGame();
     }
 
-    await showModalBottomSheet<void>(
+    await showGamePanel<void>(
       context: context,
-      backgroundColor: SankofaGameTheme.appParchment,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: SankofaGameTheme.antiqueGold),
-      ),
-      builder: (_) => const _GameSettingsSheet(),
+      title: 'Settings',
+      closeLabel: 'Close',
+      builder: (_) => const GamePreferences(inGame: true),
     );
 
     if (!context.mounted) return;
-    setState(() => _showingSettingsSheet = false);
+    setState(() => _showingModalOverGame = false);
     if (wasPlaying && ref.read(gameProvider).status == GameStatus.paused) {
       ref.read(gameProvider.notifier).resumeGame();
     }
@@ -238,7 +262,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
       final saved = widget.launchConfig.resumeSavedGame
           ? ref.read(storageServiceProvider).getActiveGame()
           : null;
-      final restored = saved != null &&
+      final restored =
+          saved != null &&
           saved.levelId == widget.levelId &&
           notifier.restoreSavedGame(saved.toGameState());
       if (!restored) {
@@ -273,7 +298,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-                'No pairs left - board refreshed. No booster or score cost.'),
+              'No pairs left - board refreshed. No booster or score cost.',
+            ),
             duration: Duration(seconds: 3),
           ),
         );
@@ -298,7 +324,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
           _fireLostHaptic();
         }
         final capturedNext = next;
-        Future.delayed(const Duration(milliseconds: 600), () {
+        final finishDelay = next.status == GameStatus.won &&
+                next.pendingMatchAnimations.isNotEmpty &&
+                !MediaQuery.disableAnimationsOf(context)
+            ? PendingMatchAnimation.lifetime
+            : const Duration(milliseconds: 600);
+        Future.delayed(finishDelay, () {
           if (!mounted) return;
           // ignore: use_build_context_synchronously
           context.go(
@@ -332,105 +363,126 @@ class _GameScreenState extends ConsumerState<GameScreen>
         if (!didPop) unawaited(_confirmQuit());
       },
       child: Scaffold(
-        backgroundColor: SankofaGameTheme.backgroundTop,
-        body: SafeArea(
-          child: ParchmentBackground(
-            child: Column(
-              children: [
-                GameHeader(
-                  levelId: widget.levelId,
-                  isDeveloperTest: widget.launchConfig.isDeveloperTest,
-                  onBack: _confirmQuit,
-                  onSettings: _openGameSettings,
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                    child: Stack(
-                      children: [
-                        if (gameState.status != GameStatus.loadFailed)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              ignoring: gameState.status == GameStatus.paused,
-                              child: Visibility(
-                                visible:
-                                    gameState.status != GameStatus.paused ||
+        backgroundColor: context.skin.dark,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            SafeArea(
+              // Extend the felt under the home indicator. The dock protects
+              // its own controls and labels from the bottom system inset.
+              bottom: false,
+              child: ParchmentBackground(
+                child: Column(
+                  children: [
+                    GameHeader(
+                      levelId: widget.levelId,
+                      isDeveloperTest: widget.launchConfig.isDeveloperTest,
+                      onBack: _confirmQuit,
+                      onSettings: _openGameSettings,
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                        child: Stack(
+                          children: [
+                            if (gameState.status != GameStatus.loadFailed)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  ignoring:
+                                      gameState.status == GameStatus.paused,
+                                  child: Visibility(
+                                    visible:
+                                        gameState.status != GameStatus.paused ||
                                         _showingModalOverGame,
-                                maintainState: true,
-                                maintainAnimation: true,
-                                maintainSize: true,
-                                child: BoardWidget(
-                                  key: ValueKey(widget.levelId),
+                                    maintainState: true,
+                                    maintainAnimation: true,
+                                    maintainSize: true,
+                                    child: BoardWidget(
+                                      key: ValueKey(widget.levelId),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                        if (gameState.status == GameStatus.paused &&
-                            !_showingModalOverGame)
-                          _PausedOverlay(
-                            onResume: () =>
-                                ref.read(gameProvider.notifier).resumeGame(),
-                            onRestart: _confirmRestart,
-                            showHowToPlay: showHowToPlay,
-                            onHowToPlay: _openTutorial,
-                            onQuit: _confirmQuit,
-                          )
-                        else if (gameState.status == GameStatus.loadFailed)
-                          _LoadFailedOverlay(
-                            message: gameState.loadError ??
-                                'We could not prepare this board.',
-                            onRetry: () =>
-                                ref.read(gameProvider.notifier).startLevel(
-                                      widget.levelId,
-                                      DifficultyMode.relaxed,
-                                      isDeveloperTest:
-                                          widget.launchConfig.isDeveloperTest,
-                                    ),
-                            onBack: _leaveGame,
-                          ),
-                        if (gameState.recoveryNeeded)
-                          Positioned.fill(
-                            child: _RecoveryOverlay(
-                              onRestart: _confirmRestart,
-                            ),
-                          ),
-                        if (gameState.blockedTileUid != null &&
-                            !gameState.recoveryNeeded)
-                          Positioned(
-                            left: 20,
-                            right: 20,
-                            top: 12,
-                            child: IgnorePointer(
-                              child: _BlockedTileMessage(
-                                blockerCount: gameState.blockingTileUids.length,
+                            if (gameState.blockedTileUid != null &&
+                                !gameState.recoveryNeeded)
+                              Positioned(
+                                left: 20,
+                                right: 20,
+                                top: 12,
+                                child: IgnorePointer(
+                                  child: _BlockedTileMessage(
+                                    blockerCount:
+                                        gameState.blockingTileUids.length,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        if (_showCombo)
-                          IgnorePointer(
-                            child: _ComboOverlay(
-                              key: ValueKey(_displayedStreak),
-                              streak: _displayedStreak,
-                            )
-                                .animate()
-                                .scale(
-                                  begin: const Offset(0.2, 0.2),
-                                  end: const Offset(1.0, 1.0),
-                                  duration: 280.ms,
-                                  curve: Curves.elasticOut,
-                                )
-                                .shake(hz: 4, duration: 220.ms)
-                                .then(delay: 620.ms)
-                                .fade(begin: 1.0, end: 0.0, duration: 480.ms),
-                          ),
-                      ],
+                            if (_showCombo)
+                              IgnorePointer(
+                                child: _ComboOverlay(
+                                  key: ValueKey(_displayedStreak),
+                                  streak: _displayedStreak,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
+                    const GameControlDock(),
+                  ],
                 ),
-                const GameControlDock(),
-              ],
+              ),
             ),
-          ),
+            if (!_showingModalOverGame &&
+                (gameState.status == GameStatus.paused ||
+                    gameState.status == GameStatus.loadFailed ||
+                    gameState.recoveryNeeded)) ...[
+              const ModalBarrier(dismissible: false, color: Color(0xb5061427)),
+              if (gameState.status == GameStatus.loadFailed)
+                GameDialogFrame(
+                  title: 'Board Unavailable',
+                  closeLabel: 'Leave level',
+                  onClose: _leaveGame,
+                  child: Column(
+                    children: [
+                      Text(
+                        gameState.loadError ??
+                            'We could not prepare this board.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      GamePrimaryButton(
+                        label: 'Try Again',
+                        icon: Icons.refresh,
+                        onPressed: _restartLevel,
+                      ),
+                      const SizedBox(height: 10),
+                      GamePrimaryButton(
+                        label: widget.launchConfig.isDeveloperTest
+                            ? 'Back to Levels'
+                            : 'Back to Home',
+                        tone: GameTone.secondary,
+                        onPressed: _leaveGame,
+                      ),
+                    ],
+                  ),
+                )
+              // A rewarded recovery ad may temporarily pause the app.
+              // Keep its request mounted until the player returns.
+              else if (!gameState.recoveryNeeded)
+                _PausedOverlay(
+                  onResume: ref.read(gameProvider.notifier).resumeGame,
+                  onRestart: _confirmRestart,
+                  showHowToPlay: showHowToPlay,
+                  onHowToPlay: _openTutorial,
+                  onQuit: _confirmQuit,
+                )
+              else
+                _RecoveryOverlay(
+                  onRestart: _confirmRestart,
+                  onQuit: _confirmQuit,
+                ),
+            ],
+          ],
         ),
       ),
     );
@@ -447,12 +499,12 @@ class _BlockedTileMessage extends StatelessWidget {
     final message = blockerCount == 1
         ? 'This tile is blocked by 1 tile'
         : blockerCount > 1
-            ? 'This tile is blocked by $blockerCount tiles'
-            : 'Open either side of this tile first';
-    return Center(
+        ? 'This tile is blocked by $blockerCount tiles'
+        : 'Open either side of this tile first';
+    final banner = Center(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: SankofaGameTheme.darkPanelDecoration(emphasized: true),
+        decoration: SankofaGameTheme.darkPanelDecoration(context.skin, emphasized: true),
         child: Text(
           message,
           style: AppTextStyles.bodySmall.copyWith(
@@ -462,12 +514,15 @@ class _BlockedTileMessage extends StatelessWidget {
           textAlign: TextAlign.center,
         ),
       ),
-    ).animate().fadeIn(duration: 160.ms).slideY(begin: -0.2);
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return banner;
+    return banner.animate().fadeIn(duration: 160.ms).slideY(begin: -0.2);
   }
 }
 
 class _RecoveryOverlay extends ConsumerStatefulWidget {
-  const _RecoveryOverlay({required this.onRestart});
+  const _RecoveryOverlay({required this.onRestart, required this.onQuit});
+  final VoidCallback onQuit;
 
   final VoidCallback onRestart;
 
@@ -485,79 +540,56 @@ class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
     final shuffleCount = economy.boosterCount(BoosterType.shuffle);
     final openPathCount = economy.boosterCount(BoosterType.openPath);
 
-    return ColoredBox(
-      color: Colors.black.withValues(alpha: 0.58),
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(22),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 420),
-            padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
-            decoration: SankofaGameTheme.appParchmentPanelDecoration,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.route_outlined,
-                  color: SankofaGameTheme.mutedGold,
-                  size: 46,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'No Available Matches',
-                  style: AppTextStyles.archiveDisplaySmall.copyWith(
-                    color: SankofaGameTheme.darkText,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your progress is safe. Choose a way to open another path.',
-                  style: AppTextStyles.archiveBodyMedium.copyWith(
-                    color: SankofaGameTheme.mutedGold,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 18),
-                if (game.canUndo)
-                  KenteButton(
-                    label: 'UNDO LAST MATCH — FREE',
-                    icon: Icons.undo_rounded,
-                    width: double.infinity,
-                    onTap: _working
-                        ? null
-                        : () => ref.read(gameProvider.notifier).undoLastMatch(),
-                  ),
-                if (game.canUndo) const SizedBox(height: 10),
-                KenteButton(
-                  label: shuffleCount > 0
-                      ? 'SHUFFLE BOARD ($shuffleCount)'
-                      : 'WATCH AD FOR A SHUFFLE',
-                  icon: shuffleCount > 0
-                      ? Icons.shuffle_rounded
-                      : Icons.ondemand_video_outlined,
-                  width: double.infinity,
-                  onTap: _working ? null : _shuffle,
-                ),
-                if (openPathCount > 0) ...[
-                  const SizedBox(height: 10),
-                  KenteButton(
-                    label: 'REVEAL A PATH ($openPathCount)',
-                    icon: Icons.auto_fix_high_outlined,
-                    width: double.infinity,
-                    onTap: _working ? null : _openPath,
-                  ),
-                ],
-                const SizedBox(height: 10),
-                TextButton.icon(
-                  onPressed: _working ? null : widget.onRestart,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Restart level'),
-                ),
-              ],
-            ),
+    return GameDialogFrame(
+      title: 'No Available Matches',
+      closeLabel: 'Leave game',
+      onClose: () {
+        if (!_working) widget.onQuit();
+      },
+      child: Column(
+        children: [
+          const Text(
+            'Your progress is safe. Choose a way to open another path.',
+            textAlign: TextAlign.center,
           ),
-        ),
+          const SizedBox(height: 16),
+          if (game.canUndo) ...[
+            GamePrimaryButton(
+              label: 'Undo last match (free)',
+              icon: Icons.undo_rounded,
+              onPressed: _working
+                  ? null
+                  : () => ref.read(gameProvider.notifier).undoLastMatch(),
+            ),
+            const SizedBox(height: 10),
+          ],
+          GamePrimaryButton(
+            label: shuffleCount > 0
+                ? 'Shuffle ($shuffleCount)'
+                : 'Watch ad for a Shuffle',
+            icon: shuffleCount > 0
+                ? Icons.shuffle_rounded
+                : Icons.ondemand_video_outlined,
+            tone: shuffleCount > 0 ? GameTone.secondary : GameTone.reward,
+            onPressed: _working ? null : _shuffle,
+          ),
+          if (openPathCount > 0) ...[
+            const SizedBox(height: 10),
+            GamePrimaryButton(
+              label: 'Open Path ($openPathCount)',
+              icon: Icons.lock_open_rounded,
+              tone: GameTone.collection,
+              onPressed: _working ? null : _openPath,
+            ),
+          ],
+          const SizedBox(height: 10),
+          GamePrimaryButton(
+            label: 'Restart level',
+            tone: GameTone.danger,
+            icon: Icons.refresh,
+            onPressed: _working ? null : widget.onRestart,
+          ),
+        ],
       ),
     );
   }
@@ -568,10 +600,9 @@ class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
     final economy = ref.read(economyProvider);
 
     if (economy.boosterCount(BoosterType.shuffle) <= 0) {
-      final result =
-          await ref.read(monetizationProvider.notifier).completeRewardedAd(
-                placement: RewardedPlacement.freeRescueShuffle,
-              );
+      final result = await ref
+          .read(monetizationProvider.notifier)
+          .completeRewardedAd(placement: RewardedPlacement.freeRescueShuffle);
       if (!mounted) return;
       if (!result.completed) {
         setState(() => _working = false);
@@ -611,266 +642,6 @@ class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
   }
 }
 
-class _GameSettingsSheet extends ConsumerWidget {
-  const _GameSettingsSheet();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final notifier = ref.read(settingsProvider.notifier);
-
-    final screenHeight = MediaQuery.of(context).size.height;
-
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: screenHeight * 0.82),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            12,
-            16,
-            16 + MediaQuery.of(context).viewInsets.bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: SankofaGameTheme.antiqueGold.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Text(
-                    'Settings',
-                    style: AppTextStyles.archiveDisplaySmall.copyWith(
-                      color: SankofaGameTheme.darkText,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close,
-                        color: SankofaGameTheme.mutedGold),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              _SheetSwitchTile(
-                icon: Icons.volume_up_outlined,
-                label: 'Sound Effects',
-                value: settings.soundEnabled,
-                onChanged: notifier.setSoundEnabled,
-              ),
-              _SheetSwitchTile(
-                icon: Icons.music_note_outlined,
-                label: 'Background Music',
-                value: settings.musicEnabled,
-                onChanged: notifier.setMusicEnabled,
-              ),
-              _SheetVolumeTile(
-                value: settings.musicVolume,
-                enabled: settings.musicEnabled,
-                onChanged: notifier.setMusicVolume,
-              ),
-              _SheetSwitchTile(
-                icon: Icons.text_fields,
-                label: 'Show Tile Names',
-                value: settings.showTileNames,
-                onChanged: notifier.setShowTileNames,
-              ),
-              _SheetHapticTile(
-                selected: settings.hapticIntensity,
-                onChanged: notifier.setHapticIntensity,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SheetSwitchTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool value;
-  final Future<void> Function(bool) onChanged;
-
-  const _SheetSwitchTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      activeThumbColor: SankofaGameTheme.darkText,
-      activeTrackColor: SankofaGameTheme.antiqueGold,
-      inactiveThumbColor: SankofaGameTheme.mutedText,
-      inactiveTrackColor: SankofaGameTheme.parchmentDark,
-      secondary: Icon(icon, color: SankofaGameTheme.mutedGold),
-      title: Text(
-        label,
-        style: AppTextStyles.archiveBodyLarge.copyWith(
-          color: SankofaGameTheme.darkText,
-        ),
-      ),
-      value: value,
-      onChanged: onChanged,
-    );
-  }
-}
-
-class _SheetVolumeTile extends StatelessWidget {
-  final double value;
-  final bool enabled;
-  final Future<void> Function(double) onChanged;
-
-  const _SheetVolumeTile({
-    required this.value,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final percent = (value * 100).round();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.volume_down_outlined,
-                color: enabled
-                    ? SankofaGameTheme.mutedGold
-                    : SankofaGameTheme.mutedText,
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  'Music Volume',
-                  style: AppTextStyles.archiveBodyLarge.copyWith(
-                    color: enabled
-                        ? SankofaGameTheme.darkText
-                        : SankofaGameTheme.mutedText,
-                  ),
-                ),
-              ),
-              Text(
-                '$percent%',
-                style: AppTextStyles.archiveLabelSmall.copyWith(
-                  color: enabled
-                      ? SankofaGameTheme.mutedGold
-                      : SankofaGameTheme.mutedText,
-                ),
-              ),
-            ],
-          ),
-          Slider(
-            value: value,
-            min: 0,
-            max: 1,
-            divisions: 10,
-            activeColor: SankofaGameTheme.antiqueGold,
-            inactiveColor: SankofaGameTheme.parchmentDark,
-            onChanged: enabled ? (val) => onChanged(val) : null,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SheetHapticTile extends StatelessWidget {
-  final HapticIntensity selected;
-  final Future<void> Function(HapticIntensity) onChanged;
-
-  const _SheetHapticTile({required this.selected, required this.onChanged});
-
-  static const _labels = {
-    HapticIntensity.off: 'Off',
-    HapticIntensity.low: 'Low',
-    HapticIntensity.medium: 'Medium',
-    HapticIntensity.high: 'High',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.vibration, color: SankofaGameTheme.mutedGold),
-              const SizedBox(width: 16),
-              Text(
-                'Haptic Feedback',
-                style: AppTextStyles.archiveBodyLarge.copyWith(
-                  color: SankofaGameTheme.darkText,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: HapticIntensity.values.map((level) {
-              final isSelected = selected == level;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => onChanged(level),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? SankofaGameTheme.antiqueGold.withValues(alpha: 0.18)
-                          : SankofaGameTheme.parchmentLight,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isSelected
-                            ? SankofaGameTheme.antiqueGold
-                            : SankofaGameTheme.parchmentDark,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Text(
-                      _labels[level]!,
-                      style: AppTextStyles.archiveLabelSmall.copyWith(
-                        color: isSelected
-                            ? SankofaGameTheme.mutedGold
-                            : SankofaGameTheme.mutedText,
-                        fontSize: 11,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _PausedOverlay extends StatelessWidget {
   final VoidCallback onResume;
   final VoidCallback onRestart;
@@ -888,177 +659,43 @@ class _PausedOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          color: AppColors.panelFill,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.archiveGoldDeep, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadowWarm.withValues(alpha: 0.20),
-              blurRadius: 24,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('PAUSED', style: AppTextStyles.archiveDisplayMedium),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              style: _archiveElevatedButtonStyle(),
-              onPressed: onResume,
-              child: const Text('Resume'),
-            ),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              style: _archiveElevatedButtonStyle(),
-              onPressed: onRestart,
-              child: const Text('Restart Level'),
-            ),
-            const SizedBox(height: 12),
-            const _PauseSettingsControls(),
-            const SizedBox(height: 12),
-            if (showHowToPlay)
-              TextButton(
-                onPressed: onHowToPlay,
-                child: Text(
-                  'How to Play',
-                  style: AppTextStyles.archiveBodyMedium,
-                ),
-              ),
-            TextButton(
-              onPressed: onQuit,
-              child: Text(
-                'Exit to Home',
-                style: AppTextStyles.archiveBodyMedium,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PauseSettingsControls extends ConsumerWidget {
-  const _PauseSettingsControls();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
-    final notifier = ref.read(settingsProvider.notifier);
-
-    return Column(
-      children: [
-        _CompactSwitch(
-          label: 'Sound',
-          value: settings.soundEnabled,
-          onChanged: notifier.setSoundEnabled,
-        ),
-        _CompactSwitch(
-          label: 'Music',
-          value: settings.musicEnabled,
-          onChanged: notifier.setMusicEnabled,
-        ),
-        _CompactSwitch(
-          label: 'Haptics',
-          value: settings.hapticIntensity != HapticIntensity.off,
-          onChanged: (enabled) => notifier.setHapticIntensity(
-            enabled ? HapticIntensity.high : HapticIntensity.off,
+    return GameDialogFrame(
+      title: 'Paused',
+      closeLabel: 'Resume game',
+      onClose: onResume,
+      child: Column(
+        children: [
+          const QuickPreferences(),
+          const SizedBox(height: 18),
+          GamePrimaryButton(
+            label: 'Resume',
+            icon: Icons.play_arrow_rounded,
+            onPressed: onResume,
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CompactSwitch extends StatelessWidget {
-  const _CompactSwitch({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String label;
-  final bool value;
-  final Future<void> Function(bool) onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return SwitchListTile(
-      dense: true,
-      visualDensity: VisualDensity.compact,
-      contentPadding: EdgeInsets.zero,
-      title: Text(label, style: AppTextStyles.archiveBodySmall),
-      activeThumbColor: AppColors.archiveGoldDeep,
-      value: value,
-      onChanged: onChanged,
-    );
-  }
-}
-
-class _LoadFailedOverlay extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  final VoidCallback onBack;
-
-  const _LoadFailedOverlay({
-    required this.message,
-    required this.onRetry,
-    required this.onBack,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          color: AppColors.panelFill,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.archiveGoldDeep, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadowWarm.withValues(alpha: 0.20),
-              blurRadius: 24,
-              offset: const Offset(0, 12),
+          const SizedBox(height: 10),
+          GamePrimaryButton(
+            label: 'Restart Level',
+            icon: Icons.refresh_rounded,
+            tone: GameTone.secondary,
+            onPressed: onRestart,
+          ),
+          if (showHowToPlay) ...[
+            const SizedBox(height: 10),
+            GamePrimaryButton(
+              label: 'How to Play',
+              icon: Icons.school_rounded,
+              tone: GameTone.collection,
+              onPressed: onHowToPlay,
             ),
           ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'BOARD UNAVAILABLE',
-              style: AppTextStyles.archiveDisplaySmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              style: AppTextStyles.archiveBodyMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              style: _archiveElevatedButtonStyle(),
-              onPressed: onRetry,
-              child: const Text('Try Again'),
-            ),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: onBack,
-              child: Text(
-                'Back to Levels',
-                style: AppTextStyles.archiveBodyMedium,
-              ),
-            ),
-          ],
-        ),
+          const SizedBox(height: 10),
+          GamePrimaryButton(
+            label: 'Exit to Home',
+            icon: Icons.home_rounded,
+            tone: GameTone.danger,
+            onPressed: onQuit,
+          ),
+        ],
       ),
     );
   }
@@ -1073,14 +710,14 @@ class _ComboOverlay extends StatelessWidget {
   int get _bonus => streak >= 5
       ? 100
       : streak == 4
-          ? 50
-          : streak == 3
-              ? 25
-              : 0;
+      ? 50
+      : streak == 3
+      ? 25
+      : 0;
 
   @override
   Widget build(BuildContext context) {
-    return Align(
+    final banner = Align(
       alignment: Alignment.topCenter,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
@@ -1118,101 +755,17 @@ class _ComboOverlay extends StatelessWidget {
         ),
       ),
     );
+    if (MediaQuery.disableAnimationsOf(context)) return banner;
+    return banner
+        .animate()
+        .scale(
+          begin: const Offset(.2, .2),
+          end: const Offset(1, 1),
+          duration: 280.ms,
+          curve: Curves.elasticOut,
+        )
+        .shake(hz: 4, duration: 220.ms)
+        .then(delay: 620.ms)
+        .fade(begin: 1, end: 0, duration: 480.ms);
   }
-}
-
-class _QuitDialog extends StatelessWidget {
-  final VoidCallback onResume;
-  final VoidCallback onQuit;
-
-  const _QuitDialog({required this.onResume, required this.onQuit});
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: AppColors.panelFill,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.archiveGoldDeep, width: 1.5),
-      ),
-      title: Text('Leave Game?', style: AppTextStyles.archiveHeadlineMedium),
-      content: Text(
-        'Your progress will be lost.',
-        style: AppTextStyles.archiveBodyMedium,
-      ),
-      actions: [
-        TextButton(
-          onPressed: onResume,
-          child: Text(
-            'Stay',
-            style: AppTextStyles.archiveBodyMedium.copyWith(
-              color: AppColors.archiveGoldDeep,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        ElevatedButton(
-          style: _archiveElevatedButtonStyle(),
-          onPressed: onQuit,
-          child: const Text('Leave'),
-        ),
-      ],
-    );
-  }
-}
-
-class _ConfirmActionDialog extends StatelessWidget {
-  const _ConfirmActionDialog({
-    required this.title,
-    required this.message,
-    required this.confirmLabel,
-    required this.onCancel,
-    required this.onConfirm,
-  });
-
-  final String title;
-  final String message;
-  final String confirmLabel;
-  final VoidCallback onCancel;
-  final VoidCallback onConfirm;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: AppColors.panelFill,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.archiveGoldDeep, width: 1.5),
-      ),
-      title: Text(title, style: AppTextStyles.archiveHeadlineMedium),
-      content: Text(message, style: AppTextStyles.archiveBodyMedium),
-      actions: [
-        TextButton(
-          onPressed: onCancel,
-          child: Text(
-            'Cancel',
-            style: AppTextStyles.archiveBodyMedium.copyWith(
-              color: AppColors.archiveGoldDeep,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        ElevatedButton(
-          style: _archiveElevatedButtonStyle(),
-          onPressed: onConfirm,
-          child: Text(confirmLabel),
-        ),
-      ],
-    );
-  }
-}
-
-ButtonStyle _archiveElevatedButtonStyle() {
-  return ElevatedButton.styleFrom(
-    backgroundColor: AppColors.archiveGoldDeep,
-    foregroundColor: AppColors.panelFill,
-    elevation: 2,
-    shadowColor: AppColors.shadowWarm.withValues(alpha: 0.24),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-  );
 }

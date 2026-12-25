@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_text_styles.dart';
+import '../../core/theme/game_skin.dart';
 import '../../core/theme/sankofa_game_theme.dart';
 import '../../core/utils/analytics_service.dart';
 import '../../core/utils/haptic_service.dart';
@@ -92,7 +93,7 @@ class _TutorialScreenState extends ConsumerState<TutorialScreen> {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final complete = _controller.lesson == TutorialLesson.completed;
     return Scaffold(
-      backgroundColor: SankofaGameTheme.backgroundTop,
+      backgroundColor: context.skin.dark,
       body: SankofaBackground(
         child: SafeArea(
           child: complete
@@ -181,7 +182,7 @@ class _TutorialHud extends StatelessWidget {
                                 decoration: BoxDecoration(
                                     color: index < matched
                                         ? SankofaGameTheme.antiqueGold
-                                        : SankofaGameTheme.backgroundBottom
+                                        : context.skin.middle
                                             .withValues(alpha: .65),
                                     border: Border.all(
                                         color: SankofaGameTheme.mutedGold),

@@ -3,163 +3,253 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/chapter_data.dart';
-import '../../core/router/navigation_helpers.dart';
-import '../../core/theme/app_text_styles.dart';
-import '../../core/theme/sankofa_game_theme.dart';
-import '../../providers/progress_provider.dart';
+import '../../core/theme/game_skin.dart';
+import '../../core/theme/game_menu_theme.dart';
 import '../../models/game_launch_config.dart';
-import '../../widgets/kente_button.dart';
-import '../../widgets/sankofa_background.dart';
+import '../../providers/progress_provider.dart';
+import '../../widgets/game_menu_components.dart';
+import '../../widgets/menu/menu_screen.dart';
 
-class JourneyScreen extends ConsumerWidget {
+class JourneyScreen extends ConsumerStatefulWidget {
   const JourneyScreen({super.key});
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final progress = ref.watch(progressProvider);
-    final nextLevelId = progress.nextUnfinishedLevelId;
-
-    return Scaffold(
-      backgroundColor: SankofaGameTheme.backgroundTop,
-      appBar: AppBar(
-        backgroundColor: SankofaGameTheme.backgroundTop,
-        foregroundColor: SankofaGameTheme.parchmentLight,
-        title: Text(
-          'Ghana Journey',
-          style: AppTextStyles.displaySmall.copyWith(
-            color: SankofaGameTheme.antiqueGold,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new),
-          onPressed: () => safeBack(context),
-        ),
-      ),
-      body: SankofaBackground(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            if (nextLevelId != null)
-              KenteButton(
-                label: 'CONTINUE LEVEL $nextLevelId',
-                icon: Icons.play_arrow_rounded,
-                width: double.infinity,
-                onTap: () => context.push('/game/$nextLevelId',
-                    extra: GameLaunchConfig(
-                      levelId: nextLevelId,
-                      launchMode: GameLaunchMode.normalProgression,
-                    )),
-              ),
-            const SizedBox(height: 16),
-            for (final chapter in kChapters) ...[
-              _ChapterCard(chapter: chapter),
-              const SizedBox(height: 14),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  ConsumerState<JourneyScreen> createState() => _JourneyScreenState();
 }
 
-class _ChapterCard extends ConsumerWidget {
-  const _ChapterCard({required this.chapter});
+class _JourneyScreenState extends ConsumerState<JourneyScreen> {
+  ChapterDefinition? _selected;
 
-  final ChapterDefinition chapter;
+  Future<void> _chooseChapter(
+    ChapterDefinition selected,
+    ProgressService progress,
+  ) async {
+    final chapter = await showGamePanel<ChapterDefinition>(
+      context: context,
+      title: 'Chapters',
+      closeLabel: 'Close chapters',
+      builder: (dialog) => Column(
+        children: [
+          for (final item in kChapters)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              selected: item == selected,
+              selectedTileColor: GameMenuTheme.lightGold,
+              leading: Icon(
+                progress.isLevelCompleted(item.levelEnd)
+                    ? Icons.check_circle
+                    : progress.isLevelUnlocked(item.levelStart)
+                    ? Icons.play_circle
+                    : Icons.lock_outline,
+                color: context.skin.ink,
+              ),
+              title: Text(
+                '${item.index}. ${item.title}',
+                style: context.skin.body,
+              ),
+              subtitle: Text(
+                'Levels ${item.levelStart}-${item.levelEnd}',
+                style: context.skin.caption,
+              ),
+              onTap: () => Navigator.of(dialog).pop(item),
+            ),
+        ],
+      ),
+    );
+    if (mounted && chapter != null) setState(() => _selected = chapter);
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final progress = ref.watch(progressProvider);
-    final completed = chapter.levels
-        .where((level) => progress.isLevelCompleted(level.id))
+    final next = progress.nextUnfinishedLevelId;
+    final chapter =
+        _selected ?? (next == null ? kChapters.last : chapterForLevel(next));
+    final index = kChapters.indexOf(chapter);
+    final levels = chapter.levels;
+    final completed = levels
+        .where((l) => progress.isLevelCompleted(l.id))
         .length;
-    final chapterStars = chapter.levels
-        .fold(0, (sum, level) => sum + progress.getStars(level.id));
-    final levelCount = chapter.levels.length;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: SankofaGameTheme.darkPanelDecoration(emphasized: true),
+    final stars = levels.fold(0, (sum, l) => sum + progress.getStars(l.id));
+    return GameMenuScreen(
+      title: 'Ghana Journey',
+      artwork: Image.asset(GameArtwork.journey),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            chapter.title,
-            style: AppTextStyles.titleLarge.copyWith(
-              color: SankofaGameTheme.antiqueGold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Levels ${chapter.levelStart}-${chapter.levelEnd} · '
-            '$completed/$levelCount complete · $chapterStars stars',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: SankofaGameTheme.mutedLightText,
-            ),
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: levelCount == 0 ? 0 : completed / levelCount,
-            backgroundColor: SankofaGameTheme.boardEdge,
-            valueColor: const AlwaysStoppedAnimation<Color>(
-              SankofaGameTheme.antiqueGold,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            chapter.meaning,
-            style: AppTextStyles.bodySmall.copyWith(
-              color: SankofaGameTheme.parchmentLight,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            completed == levelCount
-                ? 'Chapter complete · ${chapter.featuredSymbol} mastered'
-                : 'Featured symbol: ${chapter.featuredSymbol} · '
-                    '${levelCount - completed} levels to chapter completion',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: SankofaGameTheme.antiqueGold,
-              fontWeight: FontWeight.w700,
+          GamePanel(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    GameIconButton(
+                      label: 'Previous chapter',
+                      icon: Icons.chevron_left_rounded,
+                      onPressed: index == 0
+                          ? null
+                          : () => setState(
+                              () => _selected = kChapters[index - 1],
+                            ),
+                    ),
+                    Expanded(
+                      child: GamePressable(
+                        onTap: () => _chooseChapter(chapter, progress),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 52),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'Chapter ${chapter.index}',
+                                      style: context.skin.caption,
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.arrow_drop_down,
+                                    color: context.skin.ink,
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                chapter.title,
+                                style: context.skin.heading,
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    GameIconButton(
+                      label: 'Next chapter',
+                      icon: Icons.chevron_right_rounded,
+                      onPressed: index == kChapters.length - 1
+                          ? null
+                          : () => setState(
+                              () => _selected = kChapters[index + 1],
+                            ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  chapter.meaning,
+                  style: context.skin.caption,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 16,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '$completed/${levels.length} complete',
+                      style: context.skin.body,
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.star_rounded,
+                          color: Color(0xffe99500),
+                        ),
+                        Flexible(
+                          child: Text(
+                            '$stars/${levels.length * 3} stars',
+                            style: context.skin.body,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: GameProgressBar(
+                    value: completed / levels.length,
+                    label: 'Chapter progress',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final columns = ((box.maxWidth + 8) / 56).floor().clamp(
+                      1,
+                      5,
+                    );
+                    final width = (box.maxWidth + 8) / columns - 8;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 11,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final level in levels)
+                          SizedBox(
+                            width: width,
+                            height: width.clamp(56, 74),
+                            child: _LevelChip(
+                              levelId: level.id,
+                              unlocked: progress.isLevelUnlocked(level.id),
+                              completed: progress.isLevelCompleted(level.id),
+                              stars: progress.getStars(level.id),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  completed == levels.length
+                      ? '${chapter.featuredSymbol} mastered'
+                      : 'Featured symbol: ${chapter.featuredSymbol}',
+                  style: context.skin.body,
+                  textAlign: TextAlign.center,
+                ),
+                Text(
+                  completed == levels.length
+                      ? 'Chapter complete'
+                      : 'Clear each level to unlock the next.',
+                  style: context.skin.caption,
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: chapter.levels.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 5,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 0.95,
+          if (next != null)
+            GamePrimaryButton(
+              label: 'CONTINUE LEVEL $next',
+              icon: Icons.play_arrow_rounded,
+              onPressed: () => _play(context, next),
+            )
+          else
+            GamePanel(
+              child: Text(
+                'Current Journey Complete',
+                textAlign: TextAlign.center,
+                style: context.skin.heading,
+              ),
             ),
-            itemBuilder: (context, index) {
-              final level = chapter.levels[index];
-              final unlocked = progress.isLevelUnlocked(level.id);
-              final completed = progress.isLevelCompleted(level.id);
-              final stars = progress.getStars(level.id);
-              return _LevelChip(
-                levelId: level.id,
-                unlocked: unlocked,
-                completed: completed,
-                stars: stars,
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Locked levels open when the previous level is completed.',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: SankofaGameTheme.mutedLightText,
-              fontStyle: FontStyle.italic,
-            ),
-          ),
         ],
       ),
     );
   }
 }
+
+void _play(BuildContext context, int id) => context.push(
+  '/game/$id',
+  extra: GameLaunchConfig(
+    levelId: id,
+    launchMode: GameLaunchMode.normalProgression,
+  ),
+);
 
 class _LevelChip extends StatelessWidget {
   const _LevelChip({
@@ -168,67 +258,82 @@ class _LevelChip extends StatelessWidget {
     required this.completed,
     required this.stars,
   });
-
-  final int levelId;
-  final bool unlocked;
-  final bool completed;
-  final int stars;
+  final int levelId, stars;
+  final bool unlocked, completed;
 
   @override
   Widget build(BuildContext context) {
+    final tone = !unlocked
+        ? GameTone.disabled
+        : completed
+        ? context.skin.secondary
+        : context.skin.primary;
+    final label = !unlocked
+        ? 'Level $levelId locked'
+        : completed
+        ? 'Replay level $levelId, $stars stars'
+        : 'Level $levelId, current';
     return Semantics(
-      button: unlocked,
-      label: unlocked
-          ? 'Level $levelId, ${completed ? '$stars stars' : 'current'}'
-          : 'Level $levelId locked',
-      child: InkWell(
-        onTap: unlocked
-            ? () => context.push('/game/$levelId',
-                extra: GameLaunchConfig(
-                  levelId: levelId,
-                  launchMode: GameLaunchMode.normalProgression,
-                ))
-            : null,
-        borderRadius: BorderRadius.circular(10),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: unlocked
-                ? SankofaGameTheme.parchmentLight
-                : SankofaGameTheme.boardEdge,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: completed
-                  ? SankofaGameTheme.antiqueGold
-                  : SankofaGameTheme.mutedLightText.withValues(alpha: 0.28),
+      label: label,
+      child: GamePressable(
+        onTap: unlocked ? () => _play(context, levelId) : null,
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: unlocked
+                    ? [tone.highlight, tone.face, tone.edge]
+                    : [context.skin.tint, context.skin.track],
+              ),
+              border: Border.all(
+                color: unlocked && !completed ? GameMenuTheme.gold : tone.edge,
+                width: unlocked && !completed ? 2.5 : 1,
+              ),
+              boxShadow: [
+                BoxShadow(color: tone.edge, offset: const Offset(0, 3)),
+              ],
             ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                unlocked ? Icons.grid_view_rounded : Icons.lock_outline,
-                color: unlocked
-                    ? SankofaGameTheme.mutedGold
-                    : SankofaGameTheme.mutedLightText,
-                size: 18,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                children: [
+                  Text(
+                    '$levelId',
+                    style: unlocked
+                        ? GameMenuTheme.panelTitle.copyWith(fontSize: 21)
+                        : context.skin.heading.copyWith(
+                            color: context.skin.mutedInk,
+                          ),
+                  ),
+                  if (!unlocked)
+                    Icon(
+                      Icons.lock_rounded,
+                      size: 16,
+                      color: context.skin.mutedInk,
+                    )
+                  else if (!completed)
+                    const Text('Now', style: GameMenuTheme.badge)
+                  else
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < 3; i++)
+                          Icon(
+                            Icons.star_rounded,
+                            size: 16,
+                            color: i < stars
+                                ? GameMenuTheme.gold
+                                : context.skin.ink,
+                          ),
+                      ],
+                    ),
+                ],
               ),
-              Text(
-                '$levelId',
-                style: AppTextStyles.labelSmall.copyWith(
-                  color: unlocked
-                      ? SankofaGameTheme.darkText
-                      : SankofaGameTheme.mutedLightText,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                completed ? '★' * stars : (unlocked ? 'Now' : ''),
-                style: AppTextStyles.labelSmall.copyWith(
-                  color: SankofaGameTheme.antiqueGold,
-                  fontSize: 9,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

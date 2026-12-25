@@ -18,6 +18,8 @@ import '../../screens/settings/settings_screen.dart';
 import '../../screens/preview/tile_preview_screen.dart';
 import '../../widgets/sankofa_background.dart';
 import '../theme/sankofa_game_theme.dart';
+import '../theme/game_menu_theme.dart';
+import '../../widgets/menu/menu_panel.dart';
 import '../utils/analytics_service.dart';
 import '../utils/storage_service.dart';
 
@@ -28,32 +30,18 @@ GoRouter createAppRouter(
   return GoRouter(
     initialLocation: initialLocation,
     observers: [_AnalyticsNavigatorObserver()],
-    redirect: (context, state) {
-      // First launch → onboarding
-      if (state.matchedLocation == '/' &&
-          !storage.hasCompletedEntryDiscovery()) {
-        return '/onboarding';
-      }
-      return null;
-    },
     routes: [
       GoRoute(
         name: 'home',
         path: '/',
-        pageBuilder: (context, state) => _fadePage(
-          context,
-          state,
-          const HomeScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _fadePage(context, state, const HomeScreen()),
       ),
       GoRoute(
         name: 'onboarding',
         path: '/onboarding',
-        pageBuilder: (context, state) => _slideFadePage(
-          context,
-          state,
-          const OnboardingScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _slideFadePage(context, state, const OnboardingScreen()),
       ),
       GoRoute(
         name: 'tutorial',
@@ -67,29 +55,20 @@ GoRouter createAppRouter(
       GoRoute(
         name: 'journey',
         path: '/journey',
-        pageBuilder: (context, state) => _slideFadePage(
-          context,
-          state,
-          const JourneyScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _slideFadePage(context, state, const JourneyScreen()),
       ),
       GoRoute(
         name: 'daily_reward',
         path: '/daily-reward',
-        pageBuilder: (context, state) => _slideFadePage(
-          context,
-          state,
-          const DailyRewardScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _popupPage(context, state, const DailyRewardScreen()),
       ),
       GoRoute(
         name: 'shop',
         path: '/shop',
-        pageBuilder: (context, state) => _slideFadePage(
-          context,
-          state,
-          const ShopScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _popupPage(context, state, const ShopScreen()),
       ),
       GoRoute(
         name: 'pre_level',
@@ -103,9 +82,11 @@ GoRouter createAppRouter(
           final suppliedConfig = state.extra is GameLaunchConfig
               ? state.extra as GameLaunchConfig
               : null;
-          final requestedId =
-              int.tryParse(state.pathParameters['levelId'] ?? '');
-          final launchConfig = suppliedConfig ??
+          final requestedId = int.tryParse(
+            state.pathParameters['levelId'] ?? '',
+          );
+          final launchConfig =
+              suppliedConfig ??
               GameLaunchConfig(
                 levelId: requestedId ?? -1,
                 launchMode: GameLaunchMode.normalProgression,
@@ -121,9 +102,7 @@ GoRouter createAppRouter(
           return _slideFadePage(
             context,
             state,
-            GameScreen(
-              launchConfig: launchConfig,
-            ),
+            GameScreen(launchConfig: launchConfig),
           );
         },
       ),
@@ -167,29 +146,21 @@ GoRouter createAppRouter(
           return _fadePage(
             context,
             state,
-            ChapterCompleteScreen(
-              completedLevelId: levelId ?? 1,
-            ),
+            ChapterCompleteScreen(completedLevelId: levelId ?? 1),
           );
         },
       ),
       GoRoute(
         name: 'settings',
         path: '/settings',
-        pageBuilder: (context, state) => _slideFadePage(
-          context,
-          state,
-          const SettingsScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _popupPage(context, state, const SettingsScreen()),
       ),
       GoRoute(
         name: 'tile_preview',
         path: '/tile-preview',
-        pageBuilder: (context, state) => _slideFadePage(
-          context,
-          state,
-          const TilePreviewScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _slideFadePage(context, state, const TilePreviewScreen()),
       ),
       if (developerToolsEnabled)
         GoRoute(
@@ -208,13 +179,29 @@ GoRouter createAppRouter(
         child: Center(
           child: Text(
             'Page not found: ${state.error}',
-            style: const TextStyle(
-              color: SankofaGameTheme.parchmentLight,
-            ),
+            style: const TextStyle(color: SankofaGameTheme.parchmentLight),
           ),
         ),
       ),
     ),
+  );
+}
+
+CustomTransitionPage<void> _popupPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  final duration = GameMotion.duration(context, GameMotion.panel);
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    name: state.name,
+    opaque: false,
+    barrierColor: const Color(0xb5061427),
+    transitionDuration: duration,
+    reverseTransitionDuration: duration,
+    transitionsBuilder: gamePanelTransition,
+    child: child,
   );
 }
 
@@ -228,10 +215,12 @@ CustomTransitionPage<void> _fadePage(
     key: state.pageKey,
     name: state.name,
     child: child,
-    transitionDuration:
-        reducedMotion ? Duration.zero : const Duration(milliseconds: 180),
-    reverseTransitionDuration:
-        reducedMotion ? Duration.zero : const Duration(milliseconds: 140),
+    transitionDuration: reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 180),
+    reverseTransitionDuration: reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 140),
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       return FadeTransition(opacity: animation, child: child);
     },
@@ -248,10 +237,12 @@ CustomTransitionPage<void> _slideFadePage(
     key: state.pageKey,
     name: state.name,
     child: child,
-    transitionDuration:
-        reducedMotion ? Duration.zero : const Duration(milliseconds: 220),
-    reverseTransitionDuration:
-        reducedMotion ? Duration.zero : const Duration(milliseconds: 160),
+    transitionDuration: reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220),
+    reverseTransitionDuration: reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 160),
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       final offset = Tween<Offset>(
         begin: const Offset(0.035, 0),
@@ -280,10 +271,7 @@ class _AnalyticsNavigatorObserver extends NavigatorObserver {
   }
 
   @override
-  void didReplace({
-    Route<dynamic>? newRoute,
-    Route<dynamic>? oldRoute,
-  }) {
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
     _logRoute(newRoute);
   }

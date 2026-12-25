@@ -15,6 +15,7 @@ class StorageService {
   static const _prefixStars = 'stars_';
   static const _prefixCompleted = 'completed_';
   static const _keyHighestCompletedLevel = 'highest_completed_level';
+  static const _keyGameSkin = 'game_skin';
   static const _keySoundEnabled = 'sound_enabled';
   static const _keyMusicEnabled = 'music_enabled';
   static const _keyMusicVolume = 'music_volume';
@@ -247,6 +248,11 @@ class StorageService {
   Future<void> setReminderLastActivity(DateTime value) => _prefs.setInt(
       'gentle_reminders_last_activity', value.millisecondsSinceEpoch);
 
+  // Local player profile
+  String getPlayerName() => _prefs.getString('player_display_name') ?? 'Player';
+  Future<bool> setPlayerName(String name) =>
+      _prefs.setString('player_display_name', name);
+
   // Sound
   bool isSoundEnabled() => _prefs.getBool(_keySoundEnabled) ?? true;
   Future<void> setSoundEnabled(bool val) async =>
@@ -285,6 +291,11 @@ class StorageService {
     await _prefs.setBool(_keyOnboardingComplete, true);
   }
 
+  String? getGameSkin() => _prefs.getString(_keyGameSkin);
+  Future<void> setGameSkin(String name) async {
+    await _prefs.setString(_keyGameSkin, name);
+  }
+
   bool isAnimatedOpeningEnabled() =>
       _prefs.getBool(_keyAnimatedOpeningEnabled) ?? true;
   Future<void> setAnimatedOpeningEnabled(bool value) async {
@@ -320,8 +331,19 @@ class StorageService {
     );
   }
 
-  Future<void> setHapticIntensity(HapticIntensity intensity) async =>
-      _prefs.setString(_keyHapticIntensity, intensity.name);
+  HapticIntensity getLastActiveHaptics() => HapticIntensity.values.firstWhere(
+      (level) =>
+          level != HapticIntensity.off &&
+          level.name == _prefs.getString('last_active_haptics'),
+      orElse: () => HapticIntensity.high);
+
+  Future<void> setHapticIntensity(HapticIntensity intensity) async {
+    final previous = getHapticIntensity();
+    if (intensity == HapticIntensity.off && previous != HapticIntensity.off) {
+      await _prefs.setString('last_active_haptics', previous.name);
+    }
+    await _prefs.setString(_keyHapticIntensity, intensity.name);
+  }
 
   int getCowries() => (_prefs.getInt(_keyCowries) ?? 0).clamp(0, 1 << 31);
   Future<void> setCowries(int amount) async =>

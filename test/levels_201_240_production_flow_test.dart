@@ -34,17 +34,9 @@ void main() {
     await tester.pumpWidget(_app(storage, const JourneyScreen()));
 
     expect(find.text('CONTINUE LEVEL 201'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('The Journey Reopens'),
-      800,
-      scrollable: find.byType(Scrollable).first,
-    );
     expect(find.text('The Journey Reopens'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Living Memory'),
-      800,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.tap(find.byTooltip('Next chapter'));
+    await tester.pumpAndSettle();
     expect(find.text('Living Memory'), findsOneWidget);
   });
 

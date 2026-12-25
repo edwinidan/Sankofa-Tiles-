@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/chapter_data.dart';
 import '../../core/constants/level_data.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/theme/game_skin.dart';
 import '../../core/theme/sankofa_game_theme.dart';
 import '../../providers/progress_provider.dart';
 import '../../models/game_launch_config.dart';
@@ -30,7 +31,7 @@ class ChapterCompleteScreen extends ConsumerWidget {
     final nextLevelId = campaignComplete ? null : completedLevelId + 1;
 
     return Scaffold(
-      backgroundColor: SankofaGameTheme.backgroundTop,
+      backgroundColor: context.skin.dark,
       body: SankofaBackground(
         child: SafeArea(
           child: Center(

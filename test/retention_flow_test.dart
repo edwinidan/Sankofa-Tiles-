@@ -115,6 +115,8 @@ void main() {
     expect(find.text('Next symbol: Nea Onnim'), findsOneWidget);
     expect(find.text('Clear Level 4 to add it to your Collection.'),
         findsOneWidget);
+    await tester.ensureVisible(find.text('Preview symbol'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Preview symbol'));
     await tester.pumpAndSettle();
     expect(find.text('Nea Onnim'), findsOneWidget);

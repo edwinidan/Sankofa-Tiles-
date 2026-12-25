@@ -1,0 +1,464 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/game_skin.dart';
+import '../../../core/theme/game_menu_theme.dart';
+import '../../../core/utils/haptic_service.dart';
+import '../../../providers/settings_provider.dart';
+import '../../../widgets/game_menu_components.dart';
+
+class PreferenceDisc extends StatelessWidget {
+  const PreferenceDisc({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
+  });
+  final String label;
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Flexible(
+    child: Tooltip(
+      message: label,
+      child: Semantics(
+        toggled: enabled,
+        child: GamePressable(
+          onTap: onTap,
+          child: Container(
+            width: 70,
+            height: 70,
+            padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: GameMenuTheme.goldEdge,
+              boxShadow: [
+                BoxShadow(color: Color(0xffa35f0c), offset: Offset(0, 2)),
+                BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 5,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: context.skin.border, width: 1.5),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: context.skin.disc,
+                  stops: const [0, .16, .84, 1],
+                ),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 40,
+                    color: const Color(0xfffff8c5),
+                    shadows: [
+                      Shadow(
+                        color: context.skin.ink,
+                        offset: const Offset(0, 2),
+                        blurRadius: 2,
+                      ),
+                      Shadow(color: context.skin.ink, blurRadius: 3),
+                    ],
+                  ),
+                  if (!enabled)
+                    Transform.rotate(
+                      angle: -.78,
+                      child: Container(
+                        width: 7,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: GameMenuTheme.coral,
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: const Color(0xffa01c27)),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black38,
+                              offset: Offset(-1, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class PlayerProfile extends StatelessWidget {
+  const PlayerProfile({super.key, required this.name, required this.onEdit});
+  final String name;
+  final VoidCallback onEdit;
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        height: 74,
+        width: 74,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: context.skin.surface,
+          border: Border.all(color: context.skin.track, width: 5),
+          boxShadow: [
+            BoxShadow(
+              color: context.skin.ink,
+              offset: const Offset(0, 3),
+              blurRadius: 2,
+            ),
+          ],
+        ),
+        child: Icon(
+          Icons.person_rounded,
+          color: context.skin.tint,
+          size: 62,
+          shadows: [
+            Shadow(
+              color: context.skin.panel,
+              blurRadius: 3,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Container(
+          padding: const EdgeInsets.only(left: 10, right: 2, top: 1, bottom: 2),
+          decoration: BoxDecoration(
+            color: context.skin.border,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: context.skin.accent, width: 1.5),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.skin.heading.copyWith(
+                    color: GameMenuTheme.cream,
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: 'Edit player name',
+                child: GamePressable(
+                  onTap: onEdit,
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: context.skin.disc,
+                          ),
+                          border: Border.all(
+                            color: context.skin.border,
+                            width: 2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: context.skin.ink,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          Icons.edit_rounded,
+                          color: GameMenuTheme.cream,
+                          size: 23,
+                          shadows: [
+                            Shadow(
+                              color: context.skin.ink,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class PlayerNameEditor extends ConsumerStatefulWidget {
+  const PlayerNameEditor({super.key});
+  @override
+  ConsumerState<PlayerNameEditor> createState() => _PlayerNameEditorState();
+}
+
+class _PlayerNameEditorState extends ConsumerState<PlayerNameEditor> {
+  final _form = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: ref.read(playerNameProvider));
+  bool _saving = false;
+  String? _error;
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_form.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      final saved = await ref
+          .read(storageServiceProvider)
+          .setPlayerName(_name.text.trim());
+      if (!mounted) return;
+      if (saved) {
+        ref.invalidate(playerNameProvider);
+        Navigator.of(context).pop();
+        return;
+      }
+    } catch (_) {
+      if (!mounted) return;
+    }
+    setState(() {
+      _saving = false;
+      _error = 'Could not save your name. Try again.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Form(
+    key: _form,
+    child: Column(
+      children: [
+        TextFormField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 20,
+          style: context.skin.body,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _save(),
+          validator: (s) => (s ?? '').trim().isEmpty ? 'Enter a name.' : null,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: Colors.white,
+            errorText: _error,
+            counterStyle: context.skin.caption,
+            hintText: 'Player name',
+            hintStyle: context.skin.caption,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        GamePrimaryButton(label: 'Save', onPressed: _saving ? null : _save),
+      ],
+    ),
+  );
+}
+
+class QuickPreferences extends ConsumerWidget {
+  const QuickPreferences({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    final haptics = settings.hapticIntensity != HapticIntensity.off;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        PreferenceDisc(
+          label: 'Background Music',
+          icon: Icons.music_note_rounded,
+          enabled: settings.musicEnabled,
+          onTap: () => notifier.setMusicEnabled(!settings.musicEnabled),
+        ),
+        PreferenceDisc(
+          label: 'Sound Effects',
+          icon: Icons.volume_up_rounded,
+          enabled: settings.soundEnabled,
+          onTap: () => notifier.setSoundEnabled(!settings.soundEnabled),
+        ),
+        PreferenceDisc(
+          label: 'Vibration',
+          icon: Icons.vibration_rounded,
+          enabled: haptics,
+          onTap: () => notifier.setHapticIntensity(
+            haptics
+                ? HapticIntensity.off
+                : ref.read(storageServiceProvider).getLastActiveHaptics(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class GamePreferences extends ConsumerWidget {
+  const GamePreferences({super.key, this.inGame = false});
+  final bool inGame;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(settingsProvider);
+    final settings = ref.read(settingsProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (inGame) const GameThemePicker(),
+        if (inGame)
+          GameToggle(
+            label: 'Sound Effects',
+            value: state.soundEnabled,
+            onChanged: settings.setSoundEnabled,
+          ),
+        GameToggle(
+          label: 'Background Music',
+          value: state.musicEnabled,
+          onChanged: settings.setMusicEnabled,
+        ),
+        Text(
+          'Music Volume  ${(state.musicVolume * 100).round()}%',
+          style: context.skin.caption,
+        ),
+        Slider(
+          value: state.musicVolume,
+          divisions: 10,
+          activeColor: context.skin.accent,
+          inactiveColor: context.skin.track,
+          onChanged: state.musicEnabled ? settings.setMusicVolume : null,
+        ),
+        const Text('Haptic Feedback'),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final level in HapticIntensity.values)
+              ChoiceChip(
+                label: Text(
+                  level.name[0].toUpperCase() + level.name.substring(1),
+                ),
+                labelStyle: context.skin.caption.copyWith(
+                  color: level == state.hapticIntensity
+                      ? Colors.white
+                      : context.skin.ink,
+                ),
+                backgroundColor: Colors.white,
+                selectedColor: context.skin.ink,
+                showCheckmark: false,
+                selected: state.hapticIntensity == level,
+                onSelected: (_) => settings.setHapticIntensity(level),
+              ),
+          ],
+        ),
+        if (!inGame)
+          GameToggle(
+            label: 'Animated Opening',
+            value: state.animatedOpeningEnabled,
+            onChanged: settings.setAnimatedOpeningEnabled,
+          ),
+        GameToggle(
+          label: 'Show Tile Names',
+          value: state.showTileNames,
+          onChanged: settings.setShowTileNames,
+        ),
+      ],
+    );
+  }
+}
+
+class GameThemePicker extends ConsumerWidget {
+  const GameThemePicker({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(settingsProvider.select((s) => s.skin));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Game Theme'),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (final skin in GameSkin.values) ...[
+              if (skin != GameSkin.values.first) const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  selected: current == skin,
+                  inMutuallyExclusiveGroup: true,
+                  child: GamePressable(
+                    onTap: () =>
+                        ref.read(settingsProvider.notifier).setSkin(skin),
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [skin.accent, skin.panel, skin.border],
+                        ),
+                        border: Border.all(
+                          color: current == skin
+                              ? GameMenuTheme.gold
+                              : skin.ink,
+                          width: current == skin ? 3 : 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: skin.ink,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          children: [
+                            Icon(
+                              current == skin
+                                  ? Icons.check_circle_rounded
+                                  : Icons.circle_outlined,
+                              size: 19,
+                              color: current == skin
+                                  ? GameMenuTheme.lightGold
+                                  : Colors.white70,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              skin.label,
+                              style: GameMenuTheme.badge.copyWith(fontSize: 17),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}

@@ -21,10 +21,7 @@ class _SankofaTilesAppState extends ConsumerState<SankofaTilesApp> {
   void initState() {
     super.initState();
     final storage = ref.read(storageServiceProvider);
-    _router = createAppRouter(
-      storage,
-      initialLocation: storage.hasCompletedEntryDiscovery() ? '/' : '/tutorial',
-    );
+    _router = createAppRouter(storage);
   }
 
   @override
@@ -36,10 +33,12 @@ class _SankofaTilesAppState extends ConsumerState<SankofaTilesApp> {
   @override
   Widget build(BuildContext context) {
     final storage = ref.watch(storageServiceProvider);
+    final skin = ref.watch(settingsProvider.select((s) => s.skin));
     return MaterialApp.router(
       title: 'Adinkra Tiles',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.darkTheme(skin),
+      themeAnimationDuration: Duration.zero,
       routerConfig: _router,
       builder: (context, child) => ReminderLifecycle(
         router: _router,

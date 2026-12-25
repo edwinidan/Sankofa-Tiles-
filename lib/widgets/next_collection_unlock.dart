@@ -6,8 +6,11 @@ import '../core/constants/level_data.dart';
 import '../core/constants/tile_data.dart';
 import '../core/constants/tile_unlock_data.dart';
 import '../core/theme/app_text_styles.dart';
+import '../core/theme/game_skin.dart';
+import '../core/theme/game_menu_theme.dart';
 import '../core/theme/sankofa_game_theme.dart';
 import '../providers/economy_provider.dart';
+import 'game_menu_components.dart';
 
 /// Only advertise rewards that can be earned in the shipped campaign.
 final nextCollectionUnlockProvider = Provider<TileUnlockMilestone?>((ref) {
@@ -41,10 +44,38 @@ class NextCollectionUnlock extends ConsumerWidget {
       }
     }
 
+    if (onPreview != null && !compact) {
+      return GamePanel(
+        key: const ValueKey('next-collection-unlock'),
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Text(
+              '${tile.isHeritage ? 'Next heritage tile' : 'Next symbol'}: ${tile.name}',
+              style: context.skin.body,
+              textAlign: TextAlign.center,
+            ),
+            Text(
+              'Clear Level ${milestone.completedLevel} to add it to your Collection.',
+              style: context.skin.caption,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            GamePrimaryButton(
+              height: 48,
+              tone: GameTone.collection,
+              label: tile.isHeritage ? 'Preview portrait' : 'Preview symbol',
+              onPressed: openCollection,
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       key: const ValueKey('next-collection-unlock'),
       padding: EdgeInsets.all(compact ? 10 : 14),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Row(
         children: [
           if (tile.assetPath != null) ...[

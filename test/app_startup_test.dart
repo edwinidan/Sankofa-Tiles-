@@ -82,8 +82,9 @@ void main() {
     expect(attempts, 2);
   });
 
-  testWidgets('first-time users go directly to the gameplay tutorial',
-      (tester) async {
+  testWidgets('first-time users open Level 1 to start the gameplay tutorial', (
+    tester,
+  ) async {
     final controller = AppStartupController(
       loadStorage: () => _storageWithPrefs({}),
       reportError: (_, __, {reason}) {},
@@ -91,10 +92,14 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(AppBootstrapper(controller: controller));
-    await _pumpUntilFound(
+    await _pumpUntilFound(tester, find.byKey(const ValueKey('arch-frame')));
+    await _pumpUntilGone(
       tester,
-      find.text('Match two identical free tiles.'),
+      find.byKey(const ValueKey('entry-flow-overlay')),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Level 1'));
+    await _pumpUntilFound(tester, find.text('Match two identical free tiles.'));
 
     expect(find.text('Match two identical free tiles.'), findsOneWidget);
     expect(find.byKey(const ValueKey('entry-flow-overlay')), findsNothing);
@@ -110,14 +115,15 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(AppBootstrapper(controller: controller));
-    await _pumpUntilFound(tester, find.text('CONTINUE'));
+    await _pumpUntilFound(tester, find.text('Level 1'));
 
-    expect(find.text('CONTINUE'), findsOneWidget);
+    expect(find.text('Level 1'), findsOneWidget);
     expect(find.text('Tap the glowing tile'), findsNothing);
   });
 
-  testWidgets('returning splash exits after its configured duration',
-      (tester) async {
+  testWidgets('returning splash exits after its configured duration', (
+    tester,
+  ) async {
     final controller = AppStartupController(
       loadStorage: () => _storageWithPrefs({'onboarding_complete': true}),
       reportError: (_, __, {reason}) {},
@@ -125,10 +131,15 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(AppBootstrapper(controller: controller));
-    await _pumpUntilFound(tester, find.text('TAP TO BEGIN'));
-    expect(find.byKey(const ValueKey('entry-opening-tiles')), findsOneWidget);
+    await _pumpUntilFound(
+      tester,
+      find.byKey(const ValueKey('entry-flow-overlay')),
+    );
+    expect(find.byKey(const ValueKey('arch-frame')), findsOneWidget);
     expect(
-        find.byKey(const ValueKey('entry-opening-wordmark')), findsOneWidget);
+      find.byKey(const ValueKey('entry-opening-wordmark')),
+      findsOneWidget,
+    );
     final destination = tester.widget<TickerMode>(
       find.byKey(const ValueKey('entry-flow-destination')),
     );
@@ -138,33 +149,39 @@ void main() {
       tester,
       find.byKey(const ValueKey('entry-flow-overlay')),
     );
-    expect(find.text('CONTINUE'), findsOneWidget);
+    expect(find.text('Level 1'), findsOneWidget);
   });
 
-  testWidgets('tapping returning splash exits immediately and does not restart',
-      (tester) async {
-    final controller = AppStartupController(
-      loadStorage: () => _storageWithPrefs({'tutorial_complete': true}),
-      reportError: (_, __, {reason}) {},
-    );
-    addTearDown(controller.dispose);
+  testWidgets(
+    'tapping returning splash exits immediately and does not restart',
+    (tester) async {
+      final controller = AppStartupController(
+        loadStorage: () => _storageWithPrefs({'tutorial_complete': true}),
+        reportError: (_, __, {reason}) {},
+      );
+      addTearDown(controller.dispose);
 
-    await tester.pumpWidget(AppBootstrapper(controller: controller));
-    await _pumpUntilFound(tester, find.text('TAP TO BEGIN'));
-    await tester.tap(find.text('TAP TO BEGIN'));
-    await _pumpUntilGone(
-      tester,
-      find.byKey(const ValueKey('entry-flow-overlay')),
-    );
-    expect(find.text('CONTINUE'), findsOneWidget);
+      await tester.pumpWidget(AppBootstrapper(controller: controller));
+      await _pumpUntilFound(
+        tester,
+        find.byKey(const ValueKey('entry-flow-overlay')),
+      );
+      await tester.tap(find.byKey(const ValueKey('entry-flow-overlay')));
+      await _pumpUntilGone(
+        tester,
+        find.byKey(const ValueKey('entry-flow-overlay')),
+      );
+      expect(find.text('Level 1'), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 1500));
-    expect(find.byKey(const ValueKey('entry-flow-overlay')), findsNothing);
-    expect(find.text('CONTINUE'), findsOneWidget);
-  });
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(find.byKey(const ValueKey('entry-flow-overlay')), findsNothing);
+      expect(find.text('Level 1'), findsOneWidget);
+    },
+  );
 
-  testWidgets('reduced-motion returning startup settles and reveals content',
-      (tester) async {
+  testWidgets('reduced-motion returning startup settles and reveals content', (
+    tester,
+  ) async {
     final storage = await _storageWithPrefs({'tutorial_complete': true});
     await tester.pumpWidget(
       MaterialApp(
@@ -187,8 +204,9 @@ void main() {
     expect(find.text('Ready destination'), findsOneWidget);
   });
 
-  testWidgets('disposing an active returning splash cancels its timer safely',
-      (tester) async {
+  testWidgets('disposing an active returning splash cancels its timer safely', (
+    tester,
+  ) async {
     final storage = await _storageWithPrefs({'onboarding_complete': true});
     await tester.pumpWidget(
       MaterialApp(
@@ -206,8 +224,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('ceremonial opening fits compact and tall phone viewports',
-      (tester) async {
+  testWidgets('ceremonial opening fits compact and tall phone viewports', (
+    tester,
+  ) async {
     final storage = await _storageWithPrefs({'onboarding_complete': true});
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -223,9 +242,12 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 900));
 
-      expect(find.text('ADINKRA TILES'), findsOneWidget);
-      expect(find.text('TAP TO BEGIN'), findsOneWidget);
-      expect(find.byKey(const ValueKey('entry-opening-tiles')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('entry-opening-wordmark')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('entry-flow-overlay')), findsOneWidget);
+      expect(find.byKey(const ValueKey('arch-frame')), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });

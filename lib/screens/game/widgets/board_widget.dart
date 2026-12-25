@@ -10,6 +10,7 @@ import '../../../models/tile_model.dart';
 import '../../../providers/game_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import 'tile_widget.dart';
+import 'wood_impact.dart';
 
 @visibleForTesting
 bool shouldRenderBoardTile(
@@ -70,6 +71,7 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
       return const SizedBox.shrink();
     }
 
+    final reduced = MediaQuery.disableAnimationsOf(context);
     final freeUids = gameState.freeTileUids;
     final matchAnimations = gameState.pendingMatchAnimations;
     final indexedTiles = gameState.tiles.indexed.toList()
@@ -156,8 +158,10 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                 final tile = entry.value;
                 final offset = tileOffset(tile.row, tile.col, tile.layer);
                 final isAvail = freeUids.contains(tile.uid);
-                final matchAnimation =
-                    _matchAnimationForTile(tile, matchAnimations);
+                final matchAnimation = _matchAnimationForTile(
+                  tile,
+                  matchAnimations,
+                );
                 final isFirstMatchTile =
                     tile.uid == matchAnimation?.firstTileUid;
                 final isSecondMatchTile =
@@ -184,42 +188,57 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
 
                 final activeMatchAnimation = matchAnimation;
                 if (activeMatchAnimation != null && collisionOffset != null) {
-                  var target = collisionOffset;
-                  if (activeMatchAnimation.style ==
-                      MatchAnimationStyle.directCollision) {
-                    final firstMatchOffset =
-                        offsetForUid(activeMatchAnimation.firstTileUid)!;
-                    final secondMatchOffset =
-                        offsetForUid(activeMatchAnimation.secondTileUid)!;
-                    final direction = secondMatchOffset - firstMatchOffset;
-                    final distance = direction.distance;
-                    final unit = distance == 0
-                        ? const Offset(1, 0)
-                        : direction / distance;
-                    final separation = unit * (tileW * 0.12);
-                    target = isFirstMatchTile
-                        ? collisionOffset - separation
-                        : collisionOffset + separation;
-                  }
-                  final travel = target - offset;
-                  final rotation = (isFirstMatchTile ? 1.0 : -1.0) * pi / 28;
-                  child = TweenAnimationBuilder<double>(
-                    key: ValueKey(
-                      'match_${activeMatchAnimation.id}_${tile.uid}',
+                  final travel = collisionOffset - offset;
+                  final sign = isFirstMatchTile ? -1.0 : 1.0;
+                  final away = travel.distance < .01
+                      ? Offset.zero
+                      : -travel / travel.distance;
+                  final recoil = away * min(tileW * .32, travel.distance * .42);
+                  child = IgnorePointer(
+                    child: TweenAnimationBuilder<double>(
+                      key: ValueKey(
+                        'match_${activeMatchAnimation.id}_${tile.uid}',
+                      ),
+                      tween: Tween(begin: 0, end: 1),
+                      duration: PendingMatchAnimation.impact,
+                      builder: (context, t, face) {
+                        if (t >= 1) return const SizedBox.shrink();
+                        if (reduced) {
+                          return Opacity(opacity: 1 - t, child: face);
+                        }
+                        final drawBack = Curves.easeOutCubic.transform(
+                          min(1, t / .36),
+                        );
+                        final slam = Curves.easeInCubic.transform(
+                          ((t - .36) / .64).clamp(0.0, 1.0),
+                        );
+                        final lift =
+                            (isFirstMatchTile ? 1.0 : drawBack) * (1 - slam);
+                        final delta =
+                            travel * slam +
+                            recoil * (drawBack * (1 - slam)) -
+                            Offset(0, min(10, tileH * .13) * lift);
+                        final x = (offset.dx + delta.dx).clamp(
+                          0.0,
+                          max(0.0, constraints.maxWidth - tileW),
+                        );
+                        final y = (offset.dy + delta.dy).clamp(
+                          0.0,
+                          max(0.0, constraints.maxHeight - tileH),
+                        );
+                        return Transform.translate(
+                          offset: Offset(x.toDouble(), y.toDouble()) - offset,
+                          child: Transform.rotate(
+                            angle: sign * sin(t * pi) * .095,
+                            child: Transform.scale(
+                              scale: 1 + .16 * lift,
+                              child: face,
+                            ),
+                          ),
+                        );
+                      },
+                      child: child,
                     ),
-                    tween: Tween(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInCubic,
-                    builder: (context, progress, animatedChild) {
-                      return Transform.translate(
-                        offset: travel * progress,
-                        child: Transform.rotate(
-                          angle: sin(progress * pi) * rotation,
-                          child: animatedChild,
-                        ),
-                      );
-                    },
-                    child: child,
                   );
                 }
 
@@ -243,17 +262,22 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                   child: child,
                 );
               }),
-              for (final matchAnimation in matchAnimations)
-                if (collisionOffsetFor(matchAnimation)
-                    case final collisionOffset?)
-                  _MatchBurstOverlay(
-                    key: ValueKey('burst_${matchAnimation.id}'),
-                    x: collisionOffset.dx,
-                    y: collisionOffset.dy,
-                    tileW: tileW,
-                    tileH: tileH,
-                    startDelay: const Duration(milliseconds: 285),
-                  ),
+              if (!reduced)
+                for (final matchAnimation in matchAnimations)
+                  if (collisionOffsetFor(matchAnimation) case final origin?)
+                    Positioned.fill(
+                      key: ValueKey('burst_${matchAnimation.id}'),
+                      child: IgnorePointer(
+                        child: WoodImpact(
+                          center: origin + Offset(tileW / 2, tileH / 2),
+                          tileSize: Size(tileW, tileH),
+                          assetPath: tileForUid(
+                            matchAnimation.firstTileUid,
+                          )!.def.assetPath,
+                          seed: matchAnimation.id,
+                        ),
+                      ),
+                    ),
               for (final matchAnimation in matchAnimations)
                 if (collisionOffsetFor(matchAnimation)
                     case final collisionOffset?)
@@ -272,16 +296,24 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                   width: boardW,
                   height: boardH,
                   child: IgnorePointer(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.kenteGold.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ).animate().fadeIn(duration: 500.ms).shimmer(
-                          delay: 300.ms,
-                          duration: 1400.ms,
-                          color: AppColors.kenteGold.withValues(alpha: 0.40),
-                        ),
+                    child:
+                        Container(
+                              decoration: BoxDecoration(
+                                color: AppColors.kenteGold.withValues(
+                                  alpha: 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            )
+                            .animate()
+                            .fadeIn(duration: 500.ms)
+                            .shimmer(
+                              delay: 300.ms,
+                              duration: 1400.ms,
+                              color: AppColors.kenteGold.withValues(
+                                alpha: 0.40,
+                              ),
+                            ),
                   ),
                 ),
               if (gameState.status == GameStatus.lost)
@@ -304,334 +336,15 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
         );
 
         if (gameState.status == GameStatus.lost) {
-          board = board
-              .animate()
-              .shake(duration: 420.ms, hz: 5, offset: const Offset(6, 0));
+          board = board.animate().shake(
+            duration: 420.ms,
+            hz: 5,
+            offset: const Offset(6, 0),
+          );
         }
 
         return board;
       },
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Particle burst — 3 random variants
-// ---------------------------------------------------------------------------
-
-enum _BurstVariant { inferno, confetti, nova }
-
-class _BurstParticle {
-  final double vx;
-  final double vy;
-  final Color color;
-  final double size;
-  final double angle; // initial rotation (radians) — confetti only
-  final double angularV; // angular velocity (rad/s)   — confetti only
-
-  const _BurstParticle({
-    required this.vx,
-    required this.vy,
-    required this.color,
-    required this.size,
-    this.angle = 0,
-    this.angularV = 0,
-  });
-}
-
-class _BurstPainter extends CustomPainter {
-  final double progress; // 0.0 → 1.0
-  final List<_BurstParticle> particles;
-  final _BurstVariant variant;
-
-  const _BurstPainter({
-    required this.progress,
-    required this.particles,
-    required this.variant,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    switch (variant) {
-      case _BurstVariant.inferno:
-        _paintInferno(canvas, size);
-      case _BurstVariant.confetti:
-        _paintConfetti(canvas, size);
-      case _BurstVariant.nova:
-        _paintNova(canvas, size);
-    }
-  }
-
-  // -- Inferno: 22 glowing gold/amber/orange circles + flash ring -----------
-  void _paintInferno(Canvas canvas, Size size) {
-    const totalS = 0.70;
-    const gravity = 130.0;
-    final t = progress * totalS;
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-
-    if (progress < 0.35) {
-      final rp = progress / 0.35;
-      canvas.drawCircle(
-        Offset(cx, cy),
-        rp * 48.0,
-        Paint()
-          ..color = const Color(0xFFFFE066).withValues(alpha: (1 - rp) * 0.55)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.5,
-      );
-    }
-
-    final alpha = (1.0 - pow(progress, 1.8).toDouble()).clamp(0.0, 1.0);
-    for (final p in particles) {
-      final px = cx + p.vx * t;
-      final py = cy + p.vy * t + 0.5 * gravity * t * t;
-      final r = (p.size * (1.0 - progress * 0.25)).clamp(0.8, 10.0);
-
-      canvas.drawCircle(
-        Offset(px, py),
-        r * 2.8,
-        Paint()
-          ..color = p.color.withValues(alpha: alpha * 0.28)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0),
-      );
-      canvas.drawCircle(
-        Offset(px, py),
-        r,
-        Paint()
-          ..color = p.color.withValues(alpha: alpha)
-          ..style = PaintingStyle.fill,
-      );
-    }
-  }
-
-  // -- Confetti: 28 spinning kente-coloured rectangles ----------------------
-  void _paintConfetti(Canvas canvas, Size size) {
-    const totalS = 0.85;
-    const gravity = 90.0;
-    final t = progress * totalS;
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final alpha = (1.0 - pow(progress, 1.5).toDouble()).clamp(0.0, 1.0);
-
-    for (final p in particles) {
-      final px = cx + p.vx * t;
-      final py = cy + p.vy * t + 0.5 * gravity * t * t;
-      final currentAngle = p.angle + p.angularV * t;
-      final w = p.size;
-      final h = p.size * 2.4;
-
-      canvas.save();
-      canvas.translate(px, py);
-      canvas.rotate(currentAngle);
-      canvas.drawRect(
-        Rect.fromCenter(center: Offset.zero, width: w, height: h),
-        Paint()
-          ..color = p.color.withValues(alpha: alpha)
-          ..style = PaintingStyle.fill,
-      );
-      canvas.restore();
-    }
-  }
-
-  // -- Nova: 16 white/gold particles in 2 rings + central flash disc --------
-  void _paintNova(Canvas canvas, Size size) {
-    const totalS = 0.60;
-    const gravity = 150.0;
-    final t = progress * totalS;
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-
-    if (progress < 0.25) {
-      final fp = progress / 0.25;
-      canvas.drawCircle(
-        Offset(cx, cy),
-        fp * 32.0,
-        Paint()
-          ..color = const Color(0xFFFFFFFF).withValues(alpha: (1 - fp) * 0.85),
-      );
-    }
-
-    final alpha = (1.0 - progress).clamp(0.0, 1.0);
-    for (final p in particles) {
-      final px = cx + p.vx * t;
-      final py = cy + p.vy * t + 0.5 * gravity * t * t;
-      final r = (p.size * (1.0 - progress * 0.6)).clamp(0.5, 12.0);
-
-      canvas.drawCircle(
-        Offset(px, py),
-        r,
-        Paint()
-          ..color = p.color.withValues(alpha: alpha)
-          ..style = PaintingStyle.fill,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BurstPainter old) => old.progress != progress;
-}
-
-class _MatchBurstOverlay extends StatefulWidget {
-  final double x;
-  final double y;
-  final double tileW;
-  final double tileH;
-  final Duration startDelay;
-
-  const _MatchBurstOverlay({
-    super.key,
-    required this.x,
-    required this.y,
-    required this.tileW,
-    required this.tileH,
-    this.startDelay = Duration.zero,
-  });
-
-  @override
-  State<_MatchBurstOverlay> createState() => _MatchBurstOverlayState();
-}
-
-class _MatchBurstOverlayState extends State<_MatchBurstOverlay>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late List<_BurstParticle> _particles;
-  late _BurstVariant _variant;
-  bool _started = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final rng = Random();
-    _variant = _BurstVariant.values[rng.nextInt(_BurstVariant.values.length)];
-
-    final ms = switch (_variant) {
-      _BurstVariant.inferno => 700,
-      _BurstVariant.confetti => 850,
-      _BurstVariant.nova => 600,
-    };
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: ms),
-    );
-
-    _particles = switch (_variant) {
-      _BurstVariant.inferno => _buildInferno(rng),
-      _BurstVariant.confetti => _buildConfetti(rng),
-      _BurstVariant.nova => _buildNova(rng),
-    };
-
-    Future.delayed(widget.startDelay, () {
-      if (!mounted) return;
-      setState(() => _started = true);
-      _ctrl.forward();
-    });
-  }
-
-  List<_BurstParticle> _buildInferno(Random rng) {
-    const colors = [
-      AppColors.kenteGold,
-      Color(0xFFEFBF2A), // bright gold
-      Color(0xFFF5D060), // light gold
-      AppColors.kenteGoldDim,
-      Color(0xFFF5E6C8), // tile cream
-      Color(0xFFCC8B14), // dark amber
-      Color(0xFFFF9A1A), // vivid orange
-      Color(0xFFFFF5A0), // near-white yellow
-    ];
-    return List.generate(22, (_) {
-      final angle = rng.nextDouble() * 2 * pi;
-      final speed = 90.0 + rng.nextDouble() * 170.0;
-      return _BurstParticle(
-        vx: cos(angle) * speed,
-        vy: sin(angle) * speed - 55,
-        color: colors[rng.nextInt(colors.length)],
-        size: 3.0 + rng.nextDouble() * 4.5,
-      );
-    });
-  }
-
-  List<_BurstParticle> _buildConfetti(Random rng) {
-    return List.generate(28, (_) {
-      final angle = rng.nextDouble() * 2 * pi;
-      final speed = 70.0 + rng.nextDouble() * 110.0;
-      return _BurstParticle(
-        vx: cos(angle) * speed,
-        vy: sin(angle) * speed - 20,
-        color: AppColors.kenteGold,
-        size: 3.5 + rng.nextDouble() * 3.0,
-        angle: rng.nextDouble() * 2 * pi,
-        angularV: (rng.nextDouble() - 0.5) * 12.0, // ±6 rad/s spin
-      );
-    });
-  }
-
-  List<_BurstParticle> _buildNova(Random rng) {
-    const colors = [
-      Color(0xFFFFFFFF), // white
-      Color(0xFFFFF5A0), // near-white yellow
-      Color(0xFFFFE066), // warm yellow
-      AppColors.kenteGold,
-    ];
-    final particles = <_BurstParticle>[];
-    // Inner ring: 8 fast, large particles — evenly spread
-    for (var i = 0; i < 8; i++) {
-      final angle = (i / 8) * 2 * pi + (rng.nextDouble() - 0.5) * 0.3;
-      final speed = 200.0 + rng.nextDouble() * 70.0;
-      particles.add(_BurstParticle(
-        vx: cos(angle) * speed,
-        vy: sin(angle) * speed - 40,
-        color: colors[rng.nextInt(colors.length)],
-        size: 6.0 + rng.nextDouble() * 4.0,
-      ));
-    }
-    // Outer ring: 8 slower, smaller particles — offset by 22.5°
-    for (var i = 0; i < 8; i++) {
-      final angle = (i / 8) * 2 * pi + pi / 8 + (rng.nextDouble() - 0.5) * 0.2;
-      final speed = 55.0 + rng.nextDouble() * 45.0;
-      particles.add(_BurstParticle(
-        vx: cos(angle) * speed,
-        vy: sin(angle) * speed - 20,
-        color: colors[rng.nextInt(colors.length)],
-        size: 4.0 + rng.nextDouble() * 3.0,
-      ));
-    }
-    return particles;
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Paint area: 280×280, centered on the tile center
-    const paintSize = 280.0;
-    final left = widget.x + widget.tileW / 2 - paintSize / 2;
-    final top = widget.y + widget.tileH / 2 - paintSize / 2;
-
-    return Positioned(
-      left: left,
-      top: top,
-      width: paintSize,
-      height: paintSize,
-      child: IgnorePointer(
-        child: Visibility(
-          visible: _started,
-          child: AnimatedBuilder(
-            animation: _ctrl,
-            builder: (_, __) => CustomPaint(
-              painter: _BurstPainter(
-                progress: _ctrl.value,
-                particles: _particles,
-                variant: _variant,
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -674,9 +387,10 @@ class _ScorePopOverlayState extends State<_ScorePopOverlay>
       vsync: this,
       duration: const Duration(milliseconds: 800),
     );
-    _dy = Tween<double>(begin: 0, end: -44).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeOut),
-    );
+    _dy = Tween<double>(
+      begin: 0,
+      end: -44,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
     _opacity = TweenSequence<double>([
       TweenSequenceItem(tween: ConstantTween(1.0), weight: 55),
       TweenSequenceItem(tween: Tween<double>(begin: 1.0, end: 0.0), weight: 45),

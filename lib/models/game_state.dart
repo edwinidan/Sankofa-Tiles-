@@ -8,6 +8,9 @@ enum DifficultyMode { easy, normal, relaxed }
 enum MatchAnimationStyle { directCollision, secondHitsFirst }
 
 class PendingMatchAnimation {
+  static const impact = Duration(milliseconds: 285);
+  static const lifetime = Duration(milliseconds: 900);
+
   final int id;
   final String firstTileUid;
   final String secondTileUid;

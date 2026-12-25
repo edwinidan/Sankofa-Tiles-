@@ -1,7 +1,9 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../../../widgets/sankofa_background.dart';
 
+import '../../../core/theme/game_skin.dart';
 import '../../../core/theme/sankofa_game_theme.dart';
 
 class ParchmentBackground extends StatelessWidget {
@@ -15,18 +17,14 @@ class ParchmentBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: SankofaGameTheme.screenGradient,
+      decoration: BoxDecoration(
+        color: context.skin.dark,
       ),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            child: Image.asset(
-              SankofaGameTheme.gameBackgroundTexture,
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-            ),
+          const IgnorePointer(
+            child: GameFelt(),
           ),
           const IgnorePointer(
             child: CustomPaint(

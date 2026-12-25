@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'game_skin.dart';
 
 class SankofaGameTheme {
   const SankofaGameTheme._();
@@ -115,7 +116,7 @@ class SankofaGameTheme {
         ],
       );
 
-  static BoxDecoration darkPanelDecoration({
+  static BoxDecoration darkPanelDecoration(GameSkin skin, {
     bool emphasized = false,
     bool disabled = false,
   }) {
@@ -128,8 +129,8 @@ class SankofaGameTheme {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: disabled
-            ? const [Color(0xFF17221D), Color(0xFF111B17)]
-            : const [boardSurfaceAlt, boardSurface, boardEdge],
+            ? [skin.middle, skin.dark]
+            : [skin.glow, skin.card, skin.middle],
       ),
       borderRadius: BorderRadius.circular(panelRadius),
       border: Border.all(color: borderColor),

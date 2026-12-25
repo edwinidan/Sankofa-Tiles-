@@ -531,8 +531,12 @@ class GameNotifier extends StateNotifier<GameState> {
         recoveryNeeded: false,
       );
 
-      Future.delayed(const Duration(milliseconds: 285), () {
-        if (!mounted) return;
+      Future.delayed(PendingMatchAnimation.impact, () {
+        if (!mounted ||
+            !state.pendingMatchAnimations
+                .any((match) => match.id == matchAnimationId)) {
+          return;
+        }
         HapticService.sequence(_hapticIntensity, [0, 80]);
         _audio.playMatch();
       });
@@ -541,7 +545,7 @@ class GameNotifier extends StateNotifier<GameState> {
       _checkWin();
       _checkStuck();
 
-      Future.delayed(const Duration(milliseconds: 900), () {
+      Future.delayed(PendingMatchAnimation.lifetime, () {
         if (!mounted) return;
         state = state.copyWith(
           pendingScorePops: const [],

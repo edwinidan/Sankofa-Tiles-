@@ -7,6 +7,7 @@ import '../../core/constants/level_data.dart';
 import '../../core/scoring/level_scoring.dart';
 import '../../core/router/navigation_helpers.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/theme/game_skin.dart';
 import '../../core/theme/sankofa_game_theme.dart';
 import '../../models/game_launch_config.dart';
 import '../../models/game_state.dart';
@@ -34,7 +35,7 @@ class _PreLevelScreenState extends ConsumerState<PreLevelScreen> {
 
     if (level == null || !unlocked) {
       return Scaffold(
-        backgroundColor: SankofaGameTheme.backgroundTop,
+        backgroundColor: context.skin.dark,
         body: SankofaBackground(
           child: Center(
             child: Container(
@@ -78,9 +79,9 @@ class _PreLevelScreenState extends ConsumerState<PreLevelScreen> {
     final result = progress.getLevelResult(levelId);
 
     return Scaffold(
-      backgroundColor: SankofaGameTheme.backgroundTop,
+      backgroundColor: context.skin.dark,
       appBar: AppBar(
-        backgroundColor: SankofaGameTheme.backgroundTop,
+        backgroundColor: context.skin.dark,
         foregroundColor: SankofaGameTheme.parchmentLight,
         title: Text(
           'Level $levelId',
@@ -124,7 +125,7 @@ class _PreLevelScreenState extends ConsumerState<PreLevelScreen> {
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
-                      decoration: SankofaGameTheme.darkPanelDecoration(),
+                      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
                       child: Column(
                         children: [
                           Text(
@@ -188,7 +189,7 @@ class _StarRequirements extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -263,7 +264,7 @@ class _InfoPill extends StatelessWidget {
     return Container(
       width: 128,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         children: [
           Text(

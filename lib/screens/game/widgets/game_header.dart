@@ -1,10 +1,12 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/level_data.dart';
 import '../../../core/scoring/level_scoring.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_text_styles.dart';
+import '../../../core/theme/game_skin.dart';
 import '../../../core/theme/sankofa_game_theme.dart';
 import '../../../providers/game_provider.dart';
 
@@ -30,8 +32,9 @@ class GameHeader extends ConsumerWidget {
     final levelPairs = getLevelById(levelId)?.pairCount ?? 0;
     final hasCurrentBoard =
         gameState.levelId == levelId && gameState.tiles.isNotEmpty;
-    final totalPairs =
-        hasCurrentBoard ? gameState.tiles.length ~/ 2 : levelPairs;
+    final totalPairs = hasCurrentBoard
+        ? gameState.tiles.length ~/ 2
+        : levelPairs;
     final completedMatches = hasCurrentBoard
         ? (totalPairs - gameState.remainingPairs).clamp(0, totalPairs)
         : 0;
@@ -46,8 +49,8 @@ class GameHeader extends ConsumerWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              SankofaGameTheme.backgroundTop.withValues(alpha: 0.96),
-              SankofaGameTheme.backgroundMiddle.withValues(alpha: 0.88),
+              context.skin.dark.withValues(alpha: 0.96),
+              context.skin.middle.withValues(alpha: 0.88),
             ],
           ),
           border: Border(
@@ -102,11 +105,7 @@ class GameHeader extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    _HeaderIconButton(
-                      tooltip: 'Settings',
-                      icon: Icons.settings_outlined,
-                      onPressed: onSettings,
-                    ),
+                    _GlassSettingsButton(onPressed: onSettings),
                   ],
                 ),
               ),
@@ -122,19 +121,60 @@ class GameHeader extends ConsumerWidget {
   }
 }
 
+class _GlassSettingsButton extends StatelessWidget {
+  const _GlassSettingsButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 48,
+    child: IconButton(
+      tooltip: 'Settings',
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      icon: ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white38),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0x52ffffff),
+                  Color(0x14ffffff),
+                  Color(0x26ffffff),
+                ],
+                stops: [0, .58, 1],
+              ),
+            ),
+            child: const Icon(
+              Icons.settings_rounded,
+              size: 24,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _HeaderStat extends StatelessWidget {
   final String label;
   final String value;
   final String? badge;
 
-  const _HeaderStat({
-    required this.label,
-    required this.value,
-    this.badge,
-  });
+  const _HeaderStat({required this.label, required this.value, this.badge});
 
   @override
   Widget build(BuildContext context) {
+    final type = Theme.of(context).textTheme;
     return Semantics(
       label: '$label $value${badge == null ? '' : ', test mode'}',
       child: ExcludeSemantics(
@@ -152,7 +192,8 @@ class _HeaderStat extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.fade,
                     softWrap: false,
-                    style: AppTextStyles.labelSmall.copyWith(
+                    style: TextStyle(
+                      fontFamily: type.labelSmall?.fontFamily,
                       color: SankofaGameTheme.mutedLightText,
                       fontSize: 8,
                       fontWeight: FontWeight.w700,
@@ -164,20 +205,24 @@ class _HeaderStat extends StatelessWidget {
                   const SizedBox(width: 3),
                   Container(
                     key: const Key('developer-test-mode-label'),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 1,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.errorRed.withValues(alpha: 0.82),
                       borderRadius: BorderRadius.circular(5),
                       border: Border.all(
-                        color:
-                            SankofaGameTheme.parchment.withValues(alpha: 0.32),
+                        color: SankofaGameTheme.parchment.withValues(
+                          alpha: 0.32,
+                        ),
                         width: 0.5,
                       ),
                     ),
                     child: Text(
                       badge!,
-                      style: AppTextStyles.labelSmall.copyWith(
+                      style: TextStyle(
+                        fontFamily: type.labelSmall?.fontFamily,
                         color: Colors.white,
                         fontSize: 6,
                         fontWeight: FontWeight.w800,
@@ -195,7 +240,8 @@ class _HeaderStat extends StatelessWidget {
               child: Text(
                 value,
                 maxLines: 1,
-                style: AppTextStyles.archiveTitleMedium.copyWith(
+                style: TextStyle(
+                  fontFamily: type.titleMedium?.fontFamily,
                   color: SankofaGameTheme.parchment,
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -240,7 +286,7 @@ class _MatchProgressBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(3),
           child: LinearProgressIndicator(
             value: value,
-            backgroundColor: SankofaGameTheme.boardEdge.withValues(alpha: 0.92),
+            backgroundColor: context.skin.middle.withValues(alpha: 0.92),
             valueColor: const AlwaysStoppedAnimation<Color>(
               SankofaGameTheme.antiqueGold,
             ),

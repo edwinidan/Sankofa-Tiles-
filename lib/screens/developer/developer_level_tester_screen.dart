@@ -11,6 +11,7 @@ import '../../core/constants/tile_data.dart';
 import '../../core/constants/tile_unlock_data.dart';
 import '../../core/router/navigation_helpers.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/theme/game_skin.dart';
 import '../../core/theme/sankofa_game_theme.dart';
 import '../../core/utils/board_layout_geometry.dart';
 import '../../core/utils/board_solver.dart';
@@ -34,9 +35,9 @@ class DeveloperLevelTesterScreen extends ConsumerWidget {
         if (!didPop) safeBack(context);
       },
       child: Scaffold(
-        backgroundColor: SankofaGameTheme.backgroundTop,
+        backgroundColor: context.skin.dark,
         appBar: AppBar(
-          backgroundColor: SankofaGameTheme.backgroundTop,
+          backgroundColor: context.skin.dark,
           foregroundColor: SankofaGameTheme.parchmentLight,
           title: Text(
             'DEV: Level Tester',
@@ -324,7 +325,7 @@ class _FutureCandidateCard extends StatelessWidget {
     ];
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -408,7 +409,7 @@ class _ExpansionCandidateCard extends StatelessWidget {
     final finale = kLevels201To240Finales.contains(candidate.level);
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -474,7 +475,7 @@ class _RoadmapCandidateCard extends StatelessWidget {
     final finale = kLevels241To280Finales.contains(candidate.level);
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -555,7 +556,7 @@ class _BatchBCandidateCard extends StatelessWidget {
     ].join(' + ');
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -628,7 +629,7 @@ class _DeveloperLevelCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: const EdgeInsets.all(12),
-          decoration: SankofaGameTheme.darkPanelDecoration(),
+          decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -760,7 +761,7 @@ class _LayoutPreviewCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: SankofaGameTheme.darkPanelDecoration(),
+      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

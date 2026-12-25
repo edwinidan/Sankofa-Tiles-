@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/theme/game_skin.dart';
 import '../core/utils/storage_service.dart';
 import '../core/utils/haptic_service.dart';
 
@@ -7,7 +8,11 @@ final storageServiceProvider = Provider<StorageService>((ref) {
       'StorageService must be overridden in ProviderScope');
 });
 
+final playerNameProvider = Provider<String>(
+    (ref) => ref.watch(storageServiceProvider).getPlayerName());
+
 class SettingsState {
+  final GameSkin skin;
   final bool soundEnabled;
   final bool musicEnabled;
   final double musicVolume;
@@ -16,6 +21,7 @@ class SettingsState {
   final bool animatedOpeningEnabled;
 
   const SettingsState({
+    this.skin = GameSkin.green,
     required this.soundEnabled,
     required this.musicEnabled,
     required this.musicVolume,
@@ -25,6 +31,7 @@ class SettingsState {
   });
 
   SettingsState copyWith({
+    GameSkin? skin,
     bool? soundEnabled,
     bool? musicEnabled,
     double? musicVolume,
@@ -33,6 +40,7 @@ class SettingsState {
     bool? animatedOpeningEnabled,
   }) =>
       SettingsState(
+        skin: skin ?? this.skin,
         soundEnabled: soundEnabled ?? this.soundEnabled,
         musicEnabled: musicEnabled ?? this.musicEnabled,
         musicVolume: musicVolume ?? this.musicVolume,
@@ -48,6 +56,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
 
   SettingsNotifier(this._storage)
       : super(SettingsState(
+          skin: GameSkin.fromName(_storage.getGameSkin()),
           soundEnabled: _storage.isSoundEnabled(),
           musicEnabled: _storage.isMusicEnabled(),
           musicVolume: _storage.getMusicVolume(),
@@ -55,6 +64,12 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
           hapticIntensity: _storage.getHapticIntensity(),
           animatedOpeningEnabled: _storage.isAnimatedOpeningEnabled(),
         ));
+
+  Future<void> setSkin(GameSkin skin) async {
+    if (skin == state.skin) return;
+    state = state.copyWith(skin: skin);
+    await _storage.setGameSkin(skin.name);
+  }
 
   Future<void> setSoundEnabled(bool val) async {
     await _storage.setSoundEnabled(val);

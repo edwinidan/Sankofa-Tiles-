@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/economy/economy_models.dart';
+import '../../core/monetization/monetization_config.dart';
 import '../../core/monetization/monetization_models.dart';
 import '../../core/router/navigation_helpers.dart';
-import '../../core/theme/app_text_styles.dart';
-import '../../core/theme/sankofa_game_theme.dart';
+import '../../core/theme/game_skin.dart';
+import '../../core/theme/game_menu_theme.dart';
 import '../../providers/economy_provider.dart';
 import '../../providers/monetization_provider.dart';
 import '../../widgets/cowrie_icon.dart';
-import '../../widgets/kente_button.dart';
-import '../../widgets/sankofa_background.dart';
+import '../../widgets/game_menu_components.dart';
 
 class ShopScreen extends ConsumerStatefulWidget {
   const ShopScreen({super.key});
@@ -21,493 +21,404 @@ class ShopScreen extends ConsumerStatefulWidget {
 
 class _ShopScreenState extends ConsumerState<ShopScreen> {
   ShopSection _section = ShopSection.featured;
+  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(monetizationProvider.notifier).viewShopSection(_section);
+        final store = ref.read(monetizationProvider.notifier);
+        store.refresh();
+        store.viewShopSection(_section);
       }
     });
+  }
+
+  Future<void> _run(
+    Future<String> Function(MonetizationNotifier) action,
+  ) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final message = await action(ref.read(monetizationProvider.notifier));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final economy = ref.watch(economyProvider);
-    final monetization = ref.watch(monetizationProvider);
-    final products = monetization.products
-        .where((product) => product.section == _section)
-        .toList();
-
-    return Scaffold(
-      backgroundColor: SankofaGameTheme.backgroundTop,
-      appBar: AppBar(
-        backgroundColor: SankofaGameTheme.backgroundTop,
-        foregroundColor: SankofaGameTheme.parchmentLight,
-        title: Text(
-          'Shop',
-          style: AppTextStyles.displaySmall.copyWith(
-            color: SankofaGameTheme.antiqueGold,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new),
-          onPressed: () => safeBack(context),
-        ),
-      ),
-      body: SankofaBackground(
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 620),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _WalletStrip(economy: economy, monetization: monetization),
-                    const SizedBox(height: 14),
-                    _SectionTabs(
-                      selected: _section,
-                      onSelected: (section) {
-                        setState(() => _section = section);
-                        ref
-                            .read(monetizationProvider.notifier)
-                            .viewShopSection(section);
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    if (monetization.offline || !monetization.productsLoaded)
-                      _StatusPanel(
-                        icon: Icons.wifi_off_outlined,
-                        text: monetization.offline
-                            ? 'Shop is offline. Gameplay remains available.'
-                            : 'Products are unavailable right now.',
-                      )
-                    else if (_section == ShopSection.restorePurchases)
-                      _RestorePanel(monetization: monetization)
-                    else ...[
-                      if (_section == ShopSection.featured)
-                        const _RewardedShopGift(),
-                      for (final product in products)
-                        _ProductCard(
-                          product: product,
-                          state: monetization,
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _WalletStrip extends StatelessWidget {
-  const _WalletStrip({
-    required this.economy,
-    required this.monetization,
-  });
-
-  final EconomyState economy;
-  final MonetizationState monetization;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: SankofaGameTheme.darkPanelDecoration(emphasized: true),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
+    final state = ref.watch(monetizationProvider);
+    final products = state.products.where((p) => p.section == _section);
+    final busy =
+        _busy ||
+        state.purchaseStatus == PurchaseStatus.pending ||
+        state.purchaseStatus == PurchaseStatus.restoring ||
+        state.purchaseStatus == PurchaseStatus.loading;
+    return GamePopupPage(
+      title: 'Shop',
+      closeLabel: 'Close shop',
+      onClose: () => safeBack(context),
+      summary: Wrap(
+        alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12,
-        runSpacing: 8,
+        runSpacing: 6,
         children: [
-          CowrieAmount(
-            amount: economy.cowries,
-            style: AppTextStyles.titleMedium.copyWith(
-              color: SankofaGameTheme.parchmentLight,
+          GameCurrencyDisplay(amount: economy.cowries, showLabel: false),
+          for (final type in BoosterType.values)
+            _Quantity(
+              count: economy.boosterCount(type),
+              type: type,
+              wallet: true,
             ),
+          if (state.removeAdsActive)
+            const Text('Remove Ads active', style: GameMenuTheme.badge),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Tabs(
+            selected: _section,
+            onSelected: (section) {
+              setState(() => _section = section);
+              ref.read(monetizationProvider.notifier).viewShopSection(section);
+            },
+          ),
+          const SizedBox(height: 12),
+          if (state.offline)
+            const Text(
+              'Shop is offline. Gameplay remains available.',
+              textAlign: TextAlign.center,
+            )
+          else if (!state.productsLoaded)
+            Text(
+              state.purchaseStatus == PurchaseStatus.loading
+                  ? 'Loading offers…'
+                  : 'Products are unavailable right now.',
+              textAlign: TextAlign.center,
+            )
+          else ...[
+            if (_section == ShopSection.featured)
+              _Gift(
+                state: state,
+                onWatch: busy
+                    ? null
+                    : () => _run((store) async {
+                        final result = await store.completeRewardedAd(
+                          placement: RewardedPlacement.smallShopReward,
+                        );
+                        return result.message;
+                      }),
+              ),
+            if (products.isEmpty && _section != ShopSection.featured)
+              const Text(
+                'No offers available right now.',
+                textAlign: TextAlign.center,
+              ),
+            for (final product in products)
+              _ProductCard(
+                product: product,
+                state: state,
+                onBuy: busy
+                    ? null
+                    : () => _run((store) async {
+                        store.viewProduct(product.id);
+                        return (await store.purchaseProduct(
+                          product.id,
+                        )).message;
+                      }),
+              ),
+          ],
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: context.skin.ink,
+              disabledForegroundColor: context.skin.mutedInk,
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.restore),
+            label: Text(
+              state.purchaseStatus == PurchaseStatus.restoring
+                  ? 'Restoring…'
+                  : 'Restore Purchases',
+              style: context.skin.body,
+              textAlign: TextAlign.center,
+            ),
+            onPressed: busy || state.offline
+                ? null
+                : () => _run((store) async {
+                    store.viewShopSection(ShopSection.restorePurchases);
+                    return (await store.restorePurchases()).message;
+                  }),
           ),
           Text(
-            'Hint ${economy.boosterCount(BoosterType.hint)} · '
-            'Shuffle ${economy.boosterCount(BoosterType.shuffle)} · '
-            'Open Path ${economy.boosterCount(BoosterType.openPath)}',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: SankofaGameTheme.mutedLightText,
-            ),
+            'Restores permanent unlocks saved on this device. Cowries and boosters are excluded.',
+            style: context.skin.caption,
+            textAlign: TextAlign.center,
           ),
-          if (monetization.removeAdsActive)
-            Text(
-              'Remove Ads active',
-              style: AppTextStyles.labelSmall.copyWith(
-                color: SankofaGameTheme.antiqueGold,
-              ),
-            ),
         ],
       ),
     );
   }
 }
 
-class _SectionTabs extends StatelessWidget {
-  const _SectionTabs({
-    required this.selected,
-    required this.onSelected,
-  });
-
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.selected, required this.onSelected});
   final ShopSection selected;
   final ValueChanged<ShopSection> onSelected;
 
-  @override
-  Widget build(BuildContext context) {
-    // Temporarily filter out payment-related tabs ('Remove Ads' and 'Restore')
-    // while the in-app purchase and billing configurations are not fully implemented.
-    // Simply remove this filter or restore the original loop to re-enable them.
-    final displayedSections = ShopSection.values.where((section) =>
-        section != ShopSection.removeAds &&
-        section != ShopSection.restorePurchases);
-
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final section in displayedSections)
-          ChoiceChip(
-            label: Text(section.label),
-            selected: selected == section,
-            onSelected: (_) => onSelected(section),
-            selectedColor: SankofaGameTheme.antiqueGold,
-            backgroundColor: SankofaGameTheme.boardEdge,
-            labelStyle: AppTextStyles.labelSmall.copyWith(
-              color: selected == section
-                  ? SankofaGameTheme.darkText
-                  : SankofaGameTheme.parchmentLight,
-            ),
-            side: BorderSide(
-              color: SankofaGameTheme.antiqueGold.withValues(alpha: 0.42),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _ProductCard extends ConsumerWidget {
-  const _ProductCard({
-    required this.product,
-    required this.state,
-  });
-
-  final ShopProduct product;
-  final MonetizationState state;
+  // Standalone Remove Ads stays hidden until store billing is configured.
+  static const sections = [
+    ShopSection.featured,
+    ShopSection.boosters,
+    ShopSection.cowries,
+    ShopSection.cosmetics,
+  ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final owned = product.oneTime && state.ownedProductIds.contains(product.id);
-    final pending = state.purchaseStatus == PurchaseStatus.pending &&
-        state.activeProductId == product.id;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: SankofaGameTheme.appParchmentPanelDecoration,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    product.title,
-                    style: AppTextStyles.archiveTitleLarge.copyWith(
-                      color: SankofaGameTheme.darkText,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final columns =
+          box.maxWidth >= MediaQuery.textScalerOf(context).scale(300) ? 4 : 2;
+      return Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: [
+          for (final section in sections)
+            Semantics(
+              selected: section == selected,
+              child: GamePressable(
+                onTap: () => onSelected(section),
+                child: Container(
+                  width: (box.maxWidth + 4) / columns - 4,
+                  height: 48,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    gradient: selected == section
+                        ? context.skin.surface
+                        : null,
+                    color: selected == section ? null : GameMenuTheme.cream,
+                    border: Border.all(
+                      color: section == selected
+                          ? context.skin.ink
+                          : const Color(0xffddc59a),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: section == selected
+                            ? context.skin.ink
+                            : const Color(0xffd5bb8c),
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      section.label,
+                      style: section == selected
+                          ? GameMenuTheme.badge.copyWith(fontSize: 15)
+                          : context.skin.body.copyWith(fontSize: 15),
                     ),
                   ),
                 ),
-                Text(
-                  owned ? 'Owned' : product.priceLabel,
-                  style: AppTextStyles.labelSmall.copyWith(
-                    color: SankofaGameTheme.mutedGold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              product.description,
-              style: AppTextStyles.archiveBodyMedium.copyWith(
-                color: SankofaGameTheme.darkText,
               ),
             ),
-            const SizedBox(height: 10),
-            _RewardLine(reward: product.reward),
-            const SizedBox(height: 14),
-            KenteButton(
-              label: pending ? 'PENDING' : (owned ? 'OWNED' : 'BUY'),
-              icon: owned ? Icons.check : Icons.shopping_bag_outlined,
-              width: double.infinity,
-              onTap: owned || pending
-                  ? null
-                  : () async {
-                      ref
-                          .read(monetizationProvider.notifier)
-                          .viewProduct(product.id);
-                      final messenger = ScaffoldMessenger.of(context);
-                      final result = await ref
-                          .read(monetizationProvider.notifier)
-                          .purchaseProduct(product.id);
-                      messenger.showSnackBar(
-                        SnackBar(content: Text(result.message)),
-                      );
-                    },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RewardedShopGift extends ConsumerStatefulWidget {
-  const _RewardedShopGift();
-
-  @override
-  ConsumerState<_RewardedShopGift> createState() => _RewardedShopGiftState();
-}
-
-class _RewardedShopGiftState extends ConsumerState<_RewardedShopGift> {
-  bool _loading = false;
-  bool _adUnavailable = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final availability = ref
-        .watch(monetizationProvider)
-        .rewardedAvailability[RewardedPlacement.smallShopReward];
-    final remaining = availability?.remaining ?? 3;
-    final limit = availability?.limit ?? 3;
-    final canRequest = availability?.canRequest ?? true;
-    final label = _loading
-        ? 'Loading…'
-        : _adUnavailable
-            ? 'Ad Unavailable'
-            : availability?.label ?? 'Watch Ad';
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: SankofaGameTheme.darkPanelDecoration(emphasized: true),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Free Shop Gift',
-              style: AppTextStyles.titleMedium.copyWith(
-                color: SankofaGameTheme.antiqueGold,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Watch an optional rewarded test ad for 25 Cowries.',
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: SankofaGameTheme.parchmentLight,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              canRequest
-                  ? '$remaining of $limit remaining today'
-                  : 'Daily Limit Reached',
-              style: AppTextStyles.bodySmall.copyWith(
-                color: canRequest
-                    ? SankofaGameTheme.mutedLightText
-                    : SankofaGameTheme.antiqueGold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            KenteButton(
-              label: label,
-              icon: canRequest && !_adUnavailable
-                  ? Icons.ondemand_video_outlined
-                  : Icons.block,
-              width: double.infinity,
-              onTap:
-                  canRequest && !_loading && !_adUnavailable ? _watchAd : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _watchAd() async {
-    setState(() {
-      _loading = true;
-      _adUnavailable = false;
-    });
-    final messenger = ScaffoldMessenger.of(context);
-    final result =
-        await ref.read(monetizationProvider.notifier).completeRewardedAd(
-              placement: RewardedPlacement.smallShopReward,
-            );
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _adUnavailable = !result.completed &&
-          result.status != PurchaseStatus.unavailable &&
-          result.status != PurchaseStatus.loading;
-    });
-    messenger.showSnackBar(
-      SnackBar(content: Text(result.message)),
-    );
-  }
-}
-
-class _RestorePanel extends ConsumerWidget {
-  const _RestorePanel({required this.monetization});
-
-  final MonetizationState monetization;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final restoring = monetization.purchaseStatus == PurchaseStatus.restoring;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: SankofaGameTheme.appParchmentPanelDecoration,
-      child: Column(
-        children: [
-          const Icon(
-            Icons.restore_outlined,
-            color: SankofaGameTheme.antiqueGold,
-            size: 42,
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Restore Purchases',
-            style: AppTextStyles.archiveTitleLarge.copyWith(
-              color: SankofaGameTheme.darkText,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Restores permanent entitlements such as Remove Ads and cosmetics. Consumable packs are not restored.',
-            style: AppTextStyles.archiveBodyMedium.copyWith(
-              color: SankofaGameTheme.darkText,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          if (monetization.lastMessage != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              monetization.lastMessage!,
-              style: AppTextStyles.archiveBodyMedium.copyWith(
-                color: SankofaGameTheme.mutedGold,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-          const SizedBox(height: 16),
-          KenteButton(
-            label: restoring ? 'RESTORING' : 'RESTORE',
-            icon: Icons.restore,
-            width: double.infinity,
-            onTap: restoring
-                ? null
-                : () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    final result = await ref
-                        .read(monetizationProvider.notifier)
-                        .restorePurchases();
-                    messenger.showSnackBar(
-                      SnackBar(content: Text(result.message)),
-                    );
-                  },
-          ),
         ],
+      );
+    },
+  );
+}
+
+class _Quantity extends StatelessWidget {
+  const _Quantity({required this.count, this.type, this.wallet = false});
+  final int count;
+  final BoosterType? type;
+  final bool wallet;
+  @override
+  Widget build(BuildContext context) {
+    final label = '$count ${type?.label ?? "Cowries"}';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        excludeSemantics: true,
+        label: label,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (type == null)
+              const CowrieIcon(size: 28)
+            else
+              Image.asset(GameArtwork.booster(type!), width: 32, height: 32),
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(
+                '$count',
+                style: wallet
+                    ? GameMenuTheme.panelTitle.copyWith(fontSize: 17)
+                    : context.skin.heading,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _RewardLine extends StatelessWidget {
-  const _RewardLine({required this.reward});
+class _Offer extends StatelessWidget {
+  const _Offer({
+    required this.title,
+    required this.details,
+    required this.action,
+    this.gift = false,
+  });
+  final String title;
+  final List<Widget> details;
+  final Widget action;
+  final bool gift;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: gift ? const Color(0xffffedbe) : const Color(0xfffffbef),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(
+        color: gift ? const Color(0xffefa948) : const Color(0xffdfc89c),
+        width: 1.5,
+      ),
+    ),
+    child: Column(
+      children: [
+        Text(title, style: context.skin.heading, textAlign: TextAlign.center),
+        const SizedBox(height: 6),
+        ...details,
+        const SizedBox(height: 10),
+        action,
+      ],
+    ),
+  );
+}
 
-  final MonetizationReward reward;
+class _Gift extends StatelessWidget {
+  const _Gift({required this.state, required this.onWatch});
+  final MonetizationState state;
+  final VoidCallback? onWatch;
 
   @override
   Widget build(BuildContext context) {
-    final lines = [
-      for (final entry in reward.boosters.entries)
-        '${entry.value} ${entry.key.label}',
-      if (reward.entitlementIds.contains(MonetizationEntitlements.removeAds))
-        'Remove Ads',
-      if (reward.cosmeticIds.isNotEmpty) 'Cosmetic unlock',
-    ];
-
-    final style = AppTextStyles.labelSmall.copyWith(
-      color: SankofaGameTheme.mutedGold,
+    const placement = RewardedPlacement.smallShopReward;
+    final availability = state.rewardedAvailability[placement];
+    final limit =
+        availability?.limit ?? MonetizationConfig.smallShopRewardDailyLimit;
+    final remaining = availability?.remaining ?? limit;
+    final canRequest = availability?.canRequest ?? true;
+    final label = availability?.label ?? 'Watch Ad';
+    return _Offer(
+      gift: true,
+      title: 'Free Shop Gift',
+      details: [
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Image.asset(
+              GameArtwork.daily,
+              width: 46,
+              height: 46,
+              excludeFromSemantics: true,
+            ),
+            _Quantity(
+              count: MonetizationConfig.rewardedReward(placement).cowries,
+            ),
+            Text('Optional ad', style: context.skin.caption),
+          ],
+        ),
+        Text(
+          canRequest ? '$remaining of $limit remaining today' : label,
+          style: context.skin.caption,
+          textAlign: TextAlign.center,
+        ),
+      ],
+      action: GamePrimaryButton(
+        height: 50,
+        label: state.purchaseStatus == PurchaseStatus.loading
+            ? 'Loading…'
+            : label,
+        tone: GameTone.reward,
+        icon: Icons.ondemand_video,
+        onPressed: canRequest ? onWatch : null,
+      ),
     );
+  }
+}
 
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
-      runSpacing: 4,
-      children: [
-        if (reward.cowries > 0)
-          CowrieAmount(
-            amount: reward.cowries,
-            iconSize: 18,
-            style: style,
+class _ProductCard extends StatelessWidget {
+  const _ProductCard({
+    required this.product,
+    required this.state,
+    required this.onBuy,
+  });
+  final ShopProduct product;
+  final MonetizationState state;
+  final VoidCallback? onBuy;
+  @override
+  Widget build(BuildContext context) {
+    final reward = product.reward;
+    final owned =
+        product.oneTime &&
+        (state.ownedProductIds.contains(product.id) ||
+            (product.type == ProductType.cosmetic &&
+                reward.cosmeticIds.isNotEmpty &&
+                reward.cosmeticIds.every(state.entitlementIds.contains)));
+    final pending =
+        state.activeProductId == product.id &&
+        (state.purchaseStatus == PurchaseStatus.pending ||
+            state.purchaseStatus == PurchaseStatus.verificationPending);
+    return _Offer(
+      title: product.title,
+      details: [
+        if (reward.cowries > 0 || reward.boosters.isNotEmpty)
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (reward.cowries > 0) _Quantity(count: reward.cowries),
+              for (final entry in reward.boosters.entries)
+                _Quantity(count: entry.value, type: entry.key),
+            ],
           ),
-        if (lines.isNotEmpty)
+        if (product.oneTime)
           Text(
-            lines.join(' · '),
-            style: style,
-          ),
-        if (reward.cowries <= 0 && lines.isEmpty)
-          Text(
-            'Permanent unlock',
-            style: style,
+            product.description,
+            style: context.skin.caption,
+            textAlign: TextAlign.center,
           ),
       ],
-    );
-  }
-}
-
-class _StatusPanel extends StatelessWidget {
-  const _StatusPanel({
-    required this.icon,
-    required this.text,
-  });
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: SankofaGameTheme.appParchmentPanelDecoration,
-      child: Column(
-        children: [
-          Icon(icon, color: SankofaGameTheme.antiqueGold, size: 42),
-          const SizedBox(height: 10),
-          Text(
-            text,
-            style: AppTextStyles.archiveBodyMedium.copyWith(
-              color: SankofaGameTheme.darkText,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
+      action: GamePrimaryButton(
+        height: 50,
+        icon: owned ? Icons.check : Icons.shopping_bag_outlined,
+        label: owned
+            ? 'Owned'
+            : pending
+            ? 'Pending…'
+            : !product.available
+            ? 'Unavailable'
+            : 'Buy (${product.priceLabel})',
+        onPressed: owned || pending || !product.available ? null : onBuy,
       ),
     );
   }
