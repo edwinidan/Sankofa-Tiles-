@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/tile_style.dart';
+
 class TileBackWidget extends StatelessWidget {
-  static const assetPath = 'assets/adinkra tile back tile.png';
+  final TileStyle style;
   final double width;
   final double height;
 
-  const TileBackWidget({super.key, this.width = 60, this.height = 80});
+  const TileBackWidget({
+    super.key,
+    this.style = TileStyle.wood,
+    this.width = 60,
+    this.height = 80,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -15,7 +22,7 @@ class TileBackWidget extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(7),
         child: Image.asset(
-          assetPath,
+          style.back,
           width: width,
           height: height,
           fit: BoxFit.fill,

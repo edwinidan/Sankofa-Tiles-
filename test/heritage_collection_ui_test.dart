@@ -95,7 +95,8 @@ void main() {
     final context = tester.element(find.byType(TextButton));
     for (final tile in kHeritageTiles) {
       final dismissed = showDebugUnlockRevealPreview(context, tileId: tile.id);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3050));
       expect(find.text('Heritage Tile Unlocked'), findsOneWidget);
       expect(find.text(tile.name), findsOneWidget);
       expect(

@@ -10,6 +10,7 @@ import '../core/theme/game_skin.dart';
 import '../core/theme/game_menu_theme.dart';
 import '../core/theme/sankofa_game_theme.dart';
 import '../providers/economy_provider.dart';
+import '../providers/settings_provider.dart';
 import 'game_menu_components.dart';
 
 /// Only advertise rewards that can be earned in the shipped campaign.
@@ -36,6 +37,7 @@ class NextCollectionUnlock extends ConsumerWidget {
     if (milestone == null) return const SizedBox.shrink();
     final tile = kAllTiles.firstWhere((tile) => tile.id == milestone.tileId);
 
+    final face = ref.watch(settingsProvider.select((s) => s.tileStyle)).face(tile);
     void openCollection() {
       if (onPreview != null) {
         onPreview!(tile.id);
@@ -78,8 +80,8 @@ class NextCollectionUnlock extends ConsumerWidget {
       decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
       child: Row(
         children: [
-          if (tile.assetPath != null) ...[
-            Image.asset(tile.assetPath!,
+          if (face != null) ...[
+            Image.asset(face,
                 width: compact ? 36 : 48,
                 height: compact ? 44 : 58,
                 fit: BoxFit.contain,

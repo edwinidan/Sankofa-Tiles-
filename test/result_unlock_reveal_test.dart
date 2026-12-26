@@ -1,3 +1,4 @@
+import 'package:sankofa_tiles/widgets/tile_back.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,7 +99,8 @@ void main() {
     final storage = await _storage({});
 
     await tester.pumpWidget(_resultHarness(storage));
-    await tester.pumpAndSettle();
+    await _pumpUntilRevealAppears(tester);
+    await tester.pump(const Duration(milliseconds: 3050));
 
     expect(find.text('New Symbol Unlocked'), findsOneWidget);
     expect(find.text('Nea Onnim'), findsOneWidget);
@@ -122,6 +124,36 @@ void main() {
     expect(find.text('NEXT LEVEL'), findsOneWidget);
   });
 
+  testWidgets('collection opens on the newly earned tile', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final storage = await _storage({});
+    await tester.pumpWidget(_resultHarness(storage));
+    await _pumpUntilRevealAppears(tester);
+    await tester.pump(const Duration(milliseconds: 3050));
+    expect(find.text('11 / ${kAllTiles.length} tiles collected'), findsOneWidget);
+    await tester.tap(find.text('View Collection').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(TilePreviewScreen), findsOneWidget);
+    expect(find.text('He who does not know'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _dismissUnlockReveals(tester);
+  });
+
+  testWidgets('ten earned discoveries exclude the starter tiles', (tester) async {
+    final storage = await _storage({
+      for (final id in kTileIds.skip(11).take(9))
+        'collection_unlocked_$id': true,
+    });
+    await tester.pumpWidget(_resultHarness(storage, disableAnimations: true));
+    await _pumpUntilRevealAppears(tester);
+    expect(find.textContaining('10 DISCOVERIES'), findsOneWidget);
+    expect(find.text('20 / ${kAllTiles.length} tiles collected'), findsOneWidget);
+    await _dismissUnlockReveals(tester);
+  });
+
   testWidgets('already unlocked symbols do not repeat the reveal popup',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -143,6 +175,37 @@ void main() {
     );
   });
 
+  testWidgets('tile grows face-down and holds before turning', (tester) async {
+    final storage = await _storage({});
+    await tester.pumpWidget(_resultHarness(storage));
+    await _pumpUntilRevealAppears(tester);
+    final back = find.descendant(
+      of: find.byKey(const ValueKey('artifact-tile-reveal')),
+      matching: find.byType(TileBackWidget),
+    );
+    double width() => tester.getTopRight(back).dx - tester.getTopLeft(back).dx;
+    await tester.pump(const Duration(milliseconds: 200));
+    final small = width();
+    await tester.pump(const Duration(milliseconds: 650));
+    final full = width();
+    final body = find.byKey(const ValueKey('unlock-tile-body'));
+    final restingWidth = tester.getSize(body).width;
+    expect(full, greaterThan(small * 1.5));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(width(), closeTo(full, .1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(width(), lessThan(full));
+    await tester.pump(const Duration(milliseconds: 150));
+    // At 1900 ms the face is edge-on. Only the wood thickness remains.
+    final edge = find.byKey(const ValueKey('unlock-wood-edge'));
+    expect(tester.getSize(edge).width / restingWidth, closeTo(.18, .01));
+    expect(tester.getSize(body).width, closeTo(tester.getSize(edge).width, 1));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(back, findsNothing);
+    await tester.pump(const Duration(milliseconds: 700));
+    await _dismissUnlockReveals(tester);
+  });
+
   testWidgets('tapping an active reveal completes it before continuing',
       (tester) async {
     final storage = await _storage({});
@@ -156,7 +219,8 @@ void main() {
     expect(actionGate.ignoring, isTrue);
 
     await tester.tap(find.byKey(const ValueKey('artifact-tile-reveal')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
 
     actionGate = tester.widget<IgnorePointer>(
       find.byKey(const ValueKey('unlock-reveal-action-gate')),

@@ -291,6 +291,11 @@ class StorageService {
     await _prefs.setBool(_keyOnboardingComplete, true);
   }
 
+  String? getTileStyle() => _prefs.getString('tile_style');
+  Future<void> setTileStyle(String name) async {
+    await _prefs.setString('tile_style', name);
+  }
+
   String? getGameSkin() => _prefs.getString(_keyGameSkin);
   Future<void> setGameSkin(String name) async {
     await _prefs.setString(_keyGameSkin, name);

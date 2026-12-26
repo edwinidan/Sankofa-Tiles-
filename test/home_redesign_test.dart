@@ -11,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sankofa_tiles/core/ads/admob_service.dart';
 import 'package:sankofa_tiles/providers/admob_provider.dart';
 import 'package:sankofa_tiles/core/constants/tile_data.dart';
+import 'package:sankofa_tiles/core/constants/level_data.dart';
+import 'package:sankofa_tiles/core/theme/tile_style.dart';
 import 'package:sankofa_tiles/core/economy/economy_models.dart';
 import 'package:sankofa_tiles/core/monetization/monetization_config.dart';
 import 'package:sankofa_tiles/core/monetization/monetization_models.dart';
@@ -219,6 +221,59 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final style in [TileStyle.jade, TileStyle.ivory]) {
+    final folder = style.directory!;
+    test('${style.label} covers the full collection and every level', () {
+      final ids = kAllTiles.map((tile) => tile.id).toSet();
+      expect(ids, unorderedEquals(kTileIds));
+      for (final level in kLevels) {
+        expect(ids, containsAll(level.tileIds));
+      }
+      for (final tile in kAllTiles) {
+        final path = style.face(tile)!;
+        expect(path, endsWith('$folder/${tile.id}.png'));
+        expect(File(path).lengthSync(), greaterThan(0), reason: path);
+      }
+      expect(File(style.back).lengthSync(), greaterThan(0));
+    });
+
+    testWidgets('${style.label} persists and can change during play', (
+      tester,
+    ) async {
+      final storage = await _storage(completed: 40);
+      await _mount(tester, storage, livePopups: true);
+      await tapIcon(tester, 'Settings');
+      await _tapText(tester, style.label);
+      await _savePreview(tester, '${style.name}-settings');
+      final restored = SettingsNotifier(storage);
+      expect(restored.state.tileStyle, style);
+      restored.dispose();
+      await tapIcon(tester, 'Close settings');
+      await _tapText(tester, 'Level 41');
+      final board = tester.element(find.byType(BoardWidget));
+      final providers = ProviderScope.containerOf(board, listen: false);
+      final tiles = providers.read(gameProvider).tiles;
+      final styledTiles = find.descendant(
+        of: find.byType(BoardWidget),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is AssetImage &&
+              (w.image as AssetImage).assetName.contains('/$folder/'),
+        ),
+      );
+      expect(styledTiles, findsWidgets);
+      await _savePreview(tester, '${style.name}-level-41');
+      await tapIcon(tester, 'Settings');
+      await _tapText(tester, 'Classic Wood');
+      await tapIcon(tester, 'Close');
+      expect(styledTiles, findsNothing);
+      expect(providers.read(gameProvider).tiles, same(tiles));
+      expect(storage.getTileStyle(), 'wood');
+      await tapIcon(tester, 'Back');
+      await _tapText(tester, 'Leave');
+    });
+  }
   testWidgets(
     'Game Theme updates open settings and the active board and persists',
     (tester) async {

@@ -68,6 +68,8 @@ flutter:
   assets:
     - assets/tiles/
     - assets/tiles/heritage/
+    - assets/tiles/royal_jade/
+    - assets/tiles/classic_ivory/
     - assets/Tile V2 png/
     - assets/Tile V2 png.2/
     - assets/Tile v.3 png/

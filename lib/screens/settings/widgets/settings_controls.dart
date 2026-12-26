@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/constants/tile_data.dart';
+import '../../../core/theme/tile_style.dart';
 import '../../../core/theme/game_skin.dart';
 import '../../../core/theme/game_menu_theme.dart';
 import '../../../core/utils/haptic_service.dart';
@@ -324,7 +326,11 @@ class GamePreferences extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (inGame) const GameThemePicker(),
+        if (inGame) ...[
+          const GameThemePicker(),
+          const SizedBox(height: 12),
+          const TileStylePicker(),
+        ],
         if (inGame)
           GameToggle(
             label: 'Sound Effects',
@@ -450,6 +456,93 @@ class GameThemePicker extends ConsumerWidget {
                             ),
                           ],
                         ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class TileStylePicker extends ConsumerWidget {
+  const TileStylePicker({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(settingsProvider.select((s) => s.tileStyle));
+    final sample = kAllTiles.firstWhere((t) => t.id == 'gye_nyame');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Tile Appearance'),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (final style in TileStyle.values) ...[
+              if (style != TileStyle.values.first) const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  selected: current == style,
+                  inMutuallyExclusiveGroup: true,
+                  child: GamePressable(
+                    onTap: () =>
+                        ref.read(settingsProvider.notifier).setTileStyle(style),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 5,
+                        horizontal: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: current == style
+                            ? context.skin.ink
+                            : Colors.white70,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: current == style
+                              ? GameMenuTheme.gold
+                              : context.skin.track,
+                          width: 2,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Stack(
+                            alignment: Alignment.topRight,
+                            children: [
+                              Center(
+                                child: Image.asset(
+                                  style.face(sample)!,
+                                  width: 39,
+                                  height: 52,
+                                  excludeFromSemantics: true,
+                                ),
+                              ),
+                              if (current == style)
+                                const Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 16,
+                                  color: GameMenuTheme.gold,
+                                ),
+                            ],
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              style.label,
+                              style: context.skin.caption.copyWith(
+                                color: current == style
+                                    ? Colors.white
+                                    : context.skin.ink,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

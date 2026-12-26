@@ -1,3 +1,6 @@
+import 'package:flutter/material.dart';
+import 'package:sankofa_tiles/screens/game/widgets/board_widget.dart';
+import 'package:sankofa_tiles/screens/game/widgets/tile_selection_light.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,12 +37,7 @@ void main() {
       _tile('matched-b', kAllTiles[0], 4, isMatched: true),
       _tile('left-a', kAllTiles[1], 8),
       _tile('left-b', kAllTiles[1], 12),
-    ]).copyWith(
-      score: 450,
-      moves: 3,
-      shufflesUsed: 1,
-      freeUndosRemaining: 0,
-    );
+    ]).copyWith(score: 450, moves: 3, shufflesUsed: 1, freeUndosRemaining: 0);
 
     await storage.saveActiveGame(state);
 
@@ -99,6 +97,96 @@ void main() {
     expect(harness.tile('free-a-2').isMatched, isTrue);
     expect(harness.state.moves, 1);
     expect(harness.state.score, 100);
+  });
+
+  testWidgets(
+    'matching pair glow repeats only after 15 playing seconds without a match',
+    (tester) async {
+      final harness = _Harness(storage);
+      addTearDown(harness.dispose);
+      harness.load([
+        _tile('a', kAllTiles[0], 0),
+        _tile('b', kAllTiles[0], 4),
+        _tile('c', kAllTiles[1], 8),
+        _tile('d', kAllTiles[1], 12),
+      ]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: harness.container,
+          child: const MaterialApp(home: Scaffold(body: BoardWidget())),
+        ),
+      );
+      Future<void> advance(int seconds) async {
+        for (var i = 0; i < seconds; i++) {
+          harness.notifier.tickSecond();
+        }
+        await tester.pump();
+      }
+
+      final glow = find.byType(TileSelectionLight);
+      await advance(14);
+      expect(glow, findsNothing);
+      harness.notifier.pauseGame();
+      await advance(20);
+      expect(glow, findsNothing);
+      harness.notifier.resumeGame();
+      await advance(1);
+      expect(glow, findsNWidgets(2));
+      for (final uid in ['a', 'b']) {
+        expect(
+          find.descendant(of: find.byKey(ValueKey(uid)), matching: glow),
+          findsOneWidget,
+        );
+      }
+      expect(harness.state.selectedTileUid, isNull);
+      expect(harness.state.hintsUsed, 0);
+      expect(harness.state.score, 0);
+      await advance(2);
+      expect(glow, findsNothing);
+      await advance(13);
+      expect(glow, findsNWidgets(2));
+      await advance(12);
+      harness.notifier.selectTile('a');
+      harness.notifier.selectTile('b');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      await advance(14);
+      expect(glow, findsNothing);
+      await advance(1);
+      expect(glow, findsNWidgets(2));
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets('blocked signs mark both edges and clear automatically', (
+    tester,
+  ) async {
+    final harness = _Harness(storage);
+    addTearDown(harness.dispose);
+    harness.load([
+      _tile('left', kAllTiles[1], 0),
+      _tile('middle', kAllTiles[0], 2),
+      _tile('right', kAllTiles[1], 4),
+    ]);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: harness.container,
+        child: const MaterialApp(home: Scaffold(body: BoardWidget())),
+      ),
+    );
+    harness.notifier.selectTile('middle');
+    await tester.pump();
+    final signs = find.byIcon(Icons.block);
+    expect(signs, findsNWidgets(2));
+    final middle = tester.getRect(find.byKey(const ValueKey('middle')));
+    final xs = tester.getCenter(signs.first).dx;
+    expect(xs, closeTo(middle.left, middle.width * .1));
+    expect(
+      tester.getCenter(signs.last).dx,
+      closeTo(middle.right, middle.width * .1),
+    );
+    await tester.pump(const Duration(milliseconds: 1200));
+    expect(signs, findsNothing);
   });
 
   test('blocked tap shakes the covering tile without enlarging it', () {
@@ -185,14 +273,14 @@ void main() {
 
 class _Harness {
   _Harness(StorageService storage)
-      : container = ProviderContainer(
-          overrides: [
-            storageServiceProvider.overrideWithValue(storage),
-            audioServiceProvider.overrideWithValue(
-              AudioService(sound: false, music: false),
-            ),
-          ],
-        );
+    : container = ProviderContainer(
+        overrides: [
+          storageServiceProvider.overrideWithValue(storage),
+          audioServiceProvider.overrideWithValue(
+            AudioService(sound: false, music: false),
+          ),
+        ],
+      );
 
   final ProviderContainer container;
 

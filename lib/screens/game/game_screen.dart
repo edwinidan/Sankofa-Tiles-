@@ -19,7 +19,6 @@ import '../../providers/settings_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/theme/game_skin.dart';
-import '../../core/theme/sankofa_game_theme.dart';
 import '../../core/theme/game_menu_theme.dart';
 import '../../widgets/game_menu_components.dart';
 import '../settings/widgets/settings_controls.dart';
@@ -403,19 +402,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                   ),
                                 ),
                               ),
-                            if (gameState.blockedTileUid != null &&
-                                !gameState.recoveryNeeded)
-                              Positioned(
-                                left: 20,
-                                right: 20,
-                                top: 12,
-                                child: IgnorePointer(
-                                  child: _BlockedTileMessage(
-                                    blockerCount:
-                                        gameState.blockingTileUids.length,
-                                  ),
-                                ),
-                              ),
                             if (_showCombo)
                               IgnorePointer(
                                 child: _ComboOverlay(
@@ -486,37 +472,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ),
       ),
     );
-  }
-}
-
-class _BlockedTileMessage extends StatelessWidget {
-  const _BlockedTileMessage({required this.blockerCount});
-
-  final int blockerCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final message = blockerCount == 1
-        ? 'This tile is blocked by 1 tile'
-        : blockerCount > 1
-        ? 'This tile is blocked by $blockerCount tiles'
-        : 'Open either side of this tile first';
-    final banner = Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: SankofaGameTheme.darkPanelDecoration(context.skin, emphasized: true),
-        child: Text(
-          message,
-          style: AppTextStyles.bodySmall.copyWith(
-            color: SankofaGameTheme.parchmentLight,
-            fontWeight: FontWeight.w700,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ),
-    );
-    if (MediaQuery.disableAnimationsOf(context)) return banner;
-    return banner.animate().fadeIn(duration: 160.ms).slideY(begin: -0.2);
   }
 }
 

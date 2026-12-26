@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/level_data.dart';
 import '../../../core/constants/layout_data.dart';
 import '../../../core/utils/board_layout_geometry.dart';
+import '../../../core/utils/board_solver.dart';
 import '../../../models/game_state.dart';
 import '../../../models/tile_model.dart';
 import '../../../providers/game_provider.dart';
+import '../../../providers/settings_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import 'tile_widget.dart';
 import 'wood_impact.dart';
@@ -50,6 +52,56 @@ class BoardWidget extends ConsumerStatefulWidget {
 
 class _BoardWidgetState extends ConsumerState<BoardWidget> {
   String? _pressedTileUid;
+  Set<String> _idleHintUids = const {};
+  int _idleSeconds = 0;
+  static const _hintInterval = 15;
+
+  // Use the gameplay clock so pauses don't count. The board already watches
+  // this provider, so each change also rebuilds the presentation below.
+  void _trackIdleHint(GameState? previous, GameState next) {
+    if (previous == null ||
+        previous.levelId != next.levelId ||
+        next.secondsElapsed < previous.secondsElapsed ||
+        previous.remainingPairs != next.remainingPairs ||
+        next.recoveryNeeded) {
+      _idleSeconds = 0;
+      _idleHintUids = const {};
+      return;
+    }
+    if (next.status != GameStatus.playing || previous.tiles != next.tiles) {
+      _idleHintUids = const {};
+    }
+    if (next.status != GameStatus.playing ||
+        next.secondsElapsed == previous.secondsElapsed) {
+      return;
+    }
+
+    _idleSeconds++;
+    if (_idleSeconds == 2) _idleHintUids = const {};
+    if (_idleSeconds < _hintInterval) return;
+    if (_pressedTileUid != null ||
+        next.blockedTileUid != null ||
+        next.tiles.any((t) => t.isHinted || t.isMismatched)) {
+      return;
+    }
+
+    _idleSeconds = 0;
+    final pairs = BoardSolver.findAvailableMatchingPairs(
+      next.tiles,
+    ).where((p) => !p.first.isHidden && !p.second.isHidden);
+    final selected = next.selectedTileUid;
+    final pair =
+        pairs
+            .where((p) => p.first.uid == selected || p.second.uid == selected)
+            .firstOrNull ??
+        pairs
+            .where((p) => p.first.isRevealed && p.second.isRevealed)
+            .firstOrNull ??
+        pairs.firstOrNull;
+    if (pair != null) {
+      _idleHintUids = {pair.first.uid, pair.second.uid};
+    }
+  }
 
   int _visualPriority(
     TileModel tile,
@@ -57,12 +109,15 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
   ) {
     if (_matchAnimationForTile(tile, matchAnimations) != null) return 3;
     if (tile.uid == _pressedTileUid) return 2;
-    if (tile.isSelected) return 1;
+    if (tile.isSelected || _idleHintUids.contains(tile.uid)) return 1;
     return 0;
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.previewState == null) {
+      ref.listen(gameProvider, _trackIdleHint);
+    }
     final GameState gameState =
         widget.previewState ?? ref.watch<GameState>(gameProvider);
     final levelDef = getLevelById(gameState.levelId);
@@ -71,6 +126,7 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
       return const SizedBox.shrink();
     }
 
+    final style = ref.watch(settingsProvider.select((s) => s.tileStyle));
     final reduced = MediaQuery.disableAnimationsOf(context);
     final freeUids = gameState.freeTileUids;
     final matchAnimations = gameState.pendingMatchAnimations;
@@ -147,6 +203,37 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                 );
         }
 
+        final blockedUid = gameState.recoveryNeeded
+            ? null
+            : gameState.blockedTileUid;
+        final target = blockedUid == null ? null : offsetForUid(blockedUid);
+
+        Widget blockerSign(Offset tapped, Offset blocker) {
+          // The midpoint between centres lands on the shared edge for
+          // neighbours and inside the overlap for a covering tile.
+          final center = (tapped + blocker + Offset(tileW, tileH)) / 2;
+          final size = min(tileW * .5, 36.0);
+          return Positioned(
+            left: center.dx - size / 2,
+            top: center.dy - size / 2,
+            child: IgnorePointer(
+              child: Icon(
+                Icons.block,
+                semanticLabel: 'Tile blocked',
+                color: const Color(0xFFFF3038),
+                size: size,
+                shadows: const [
+                  Shadow(
+                    color: Colors.black87,
+                    blurRadius: 3,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
         Widget board = SizedBox(
           width: constraints.maxWidth,
           height: constraints.maxHeight,
@@ -173,12 +260,15 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                     : collisionOffsetFor(matchAnimation);
 
                 Widget child = TileWidget(
+                  style: style,
                   tile: tile,
                   width: tileW,
                   height: tileH,
                   isAvailable: isAvail,
                   isCoordinatedMatch: isCoordinatedMatch,
                   isHinted: tile.isHinted,
+                  isIdleHint: _idleHintUids.contains(tile.uid),
+                  isBlockedTarget: tile.uid == blockedUid,
                   onPressChanged: (isPressed) {
                     setState(() {
                       _pressedTileUid = isPressed ? tile.uid : null;
@@ -262,6 +352,10 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                   child: child,
                 );
               }),
+              if (target != null)
+                for (final uid in gameState.blockingTileUids)
+                  if (offsetForUid(uid) case final blocker?)
+                    blockerSign(target, blocker),
               if (!reduced)
                 for (final matchAnimation in matchAnimations)
                   if (collisionOffsetFor(matchAnimation) case final origin?)
@@ -271,9 +365,9 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                         child: WoodImpact(
                           center: origin + Offset(tileW / 2, tileH / 2),
                           tileSize: Size(tileW, tileH),
-                          assetPath: tileForUid(
-                            matchAnimation.firstTileUid,
-                          )!.def.assetPath,
+                          assetPath: style.face(
+                            tileForUid(matchAnimation.firstTileUid)!.def,
+                          ),
                           seed: matchAnimation.id,
                         ),
                       ),

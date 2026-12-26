@@ -9,11 +9,14 @@ import '../../widgets/menu/menu_screen.dart';
 import '../../widgets/next_collection_unlock.dart';
 import '../../models/tile_model.dart';
 import '../../providers/economy_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../game/widgets/tile_widget.dart';
 import '../../widgets/tile_back.dart';
 
 class TilePreviewScreen extends ConsumerStatefulWidget {
-  const TilePreviewScreen({super.key});
+  const TilePreviewScreen({super.key, this.initialTileId = 'gye_nyame'});
+
+  final String initialTileId;
 
   @override
   ConsumerState<TilePreviewScreen> createState() => _TilePreviewScreenState();
@@ -33,7 +36,7 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
   @override
   void initState() {
     super.initState();
-    final initialIndex = kAllTiles.indexWhere((t) => t.id == 'gye_nyame');
+    final initialIndex = kAllTiles.indexWhere((t) => t.id == widget.initialTileId);
     _selectedIndex = initialIndex >= 0 ? initialIndex : 0;
     _previewController = PageController(initialPage: _selectedIndex);
     _thumbnailController = ScrollController();
@@ -97,6 +100,7 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final style = ref.watch(settingsProvider.select((s) => s.tileStyle));
     final def = kAllTiles[_selectedIndex];
     final economy = ref.watch(economyProvider);
     final service = ref.read(economyServiceProvider);
@@ -182,7 +186,7 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
                         row: 0,
                         col: 0,
                       );
-                      final previewAssetPath = previewDef.assetPath;
+                      final previewAssetPath = style.face(previewDef);
                       final canPreview =
                           previewUnlocked ||
                           nextUnlock?.tileId == previewDef.id;
@@ -218,18 +222,16 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
                     },
                   ),
                 ),
-                Text(
-                  unlocked || isNextPreview
-                      ? def.name
-                      : def.isHeritage
-                      ? 'Undiscovered Portrait'
-                      : 'Undiscovered Symbol',
-                  style: context.skin.heading,
-                  textAlign: TextAlign.center,
-                ),
-                if (def.isHeritage && (unlocked || isNextPreview))
-                  Text('Ghana Heritage', style: context.skin.caption),
-                const SizedBox(height: 4),
+                if (unlocked || isNextPreview || def.isHeritage) ...[
+                  Text(
+                    unlocked || isNextPreview ? def.name : 'Undiscovered Portrait',
+                    style: context.skin.heading,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (def.isHeritage && (unlocked || isNextPreview))
+                    Text('Ghana Heritage', style: context.skin.caption),
+                  const SizedBox(height: 4),
+                ],
                 Text(
                   unlocked
                       ? def.meaning
@@ -348,7 +350,7 @@ class _TilePreviewScreenState extends ConsumerState<TilePreviewScreen> {
   }
 }
 
-class _LockedCollectionTile extends StatelessWidget {
+class _LockedCollectionTile extends ConsumerWidget {
   const _LockedCollectionTile({
     required this.width,
     required this.height,
@@ -362,7 +364,8 @@ class _LockedCollectionTile extends StatelessWidget {
   final bool isHeritage;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final style = ref.watch(settingsProvider.select((s) => s.tileStyle));
     return Semantics(
       label: isHeritage
           ? 'Locked Ghana Heritage portrait'
@@ -372,7 +375,7 @@ class _LockedCollectionTile extends StatelessWidget {
         children: [
           Opacity(
             opacity: 0.58,
-            child: TileBackWidget(width: width, height: height),
+            child: TileBackWidget(width: width, height: height, style: style),
           ),
           Container(
             width: lockSize * 1.55,

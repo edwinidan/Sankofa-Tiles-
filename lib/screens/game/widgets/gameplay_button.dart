@@ -43,15 +43,16 @@ class GameplayButton extends StatelessWidget {
                 Container(
                   width: diameter,
                   height: diameter,
-                  padding: EdgeInsets.all(diameter * .045),
+                  padding: enabled
+                      ? EdgeInsets.zero
+                      : EdgeInsets.all(diameter * .045),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: enabled ? GameMenuTheme.goldEdge : null,
-                    color: const Color(0xff87998c),
+                    color: enabled ? null : const Color(0xff87998c),
                     boxShadow: [
                       BoxShadow(
                         color: enabled
-                            ? const Color(0xff805112)
+                            ? context.skin.disc.last
                             : context.skin.middle,
                         offset: const Offset(0, 2),
                       ),
@@ -78,25 +79,6 @@ class GameplayButton extends StatelessWidget {
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
-                        if (enabled)
-                          Positioned(
-                            top: diameter * .045,
-                            left: diameter * .2,
-                            child: Container(
-                              width: diameter * .44,
-                              height: diameter * .13,
-                              decoration: const BoxDecoration(
-                                borderRadius: BorderRadius.all(
-                                  Radius.elliptical(20, 7),
-                                ),
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [Colors.white60, Colors.transparent],
-                                ),
-                              ),
-                            ),
-                          ),
                         if (icon != null)
                           Icon(
                             icon,

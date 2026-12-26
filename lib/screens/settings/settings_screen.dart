@@ -48,6 +48,8 @@ class SettingsScreen extends ConsumerWidget {
           const QuickPreferences(),
           const SizedBox(height: 12),
           const GameThemePicker(),
+          const SizedBox(height: 12),
+          const TileStylePicker(),
           const SizedBox(height: 16),
           const Divider(color: Color(0xffdccba8), height: 8),
           _ActionRow(

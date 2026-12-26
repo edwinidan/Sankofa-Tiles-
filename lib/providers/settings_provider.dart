@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/game_skin.dart';
+import '../core/theme/tile_style.dart';
 import '../core/utils/storage_service.dart';
 import '../core/utils/haptic_service.dart';
 
@@ -13,6 +14,7 @@ final playerNameProvider = Provider<String>(
 
 class SettingsState {
   final GameSkin skin;
+  final TileStyle tileStyle;
   final bool soundEnabled;
   final bool musicEnabled;
   final double musicVolume;
@@ -22,6 +24,7 @@ class SettingsState {
 
   const SettingsState({
     this.skin = GameSkin.green,
+    this.tileStyle = TileStyle.wood,
     required this.soundEnabled,
     required this.musicEnabled,
     required this.musicVolume,
@@ -32,6 +35,7 @@ class SettingsState {
 
   SettingsState copyWith({
     GameSkin? skin,
+    TileStyle? tileStyle,
     bool? soundEnabled,
     bool? musicEnabled,
     double? musicVolume,
@@ -41,6 +45,7 @@ class SettingsState {
   }) =>
       SettingsState(
         skin: skin ?? this.skin,
+        tileStyle: tileStyle ?? this.tileStyle,
         soundEnabled: soundEnabled ?? this.soundEnabled,
         musicEnabled: musicEnabled ?? this.musicEnabled,
         musicVolume: musicVolume ?? this.musicVolume,
@@ -56,6 +61,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
 
   SettingsNotifier(this._storage)
       : super(SettingsState(
+          tileStyle: TileStyle.values.asNameMap()[_storage.getTileStyle()] ?? TileStyle.wood,
           skin: GameSkin.fromName(_storage.getGameSkin()),
           soundEnabled: _storage.isSoundEnabled(),
           musicEnabled: _storage.isMusicEnabled(),
@@ -64,6 +70,12 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
           hapticIntensity: _storage.getHapticIntensity(),
           animatedOpeningEnabled: _storage.isAnimatedOpeningEnabled(),
         ));
+
+  Future<void> setTileStyle(TileStyle style) async {
+    if (style == state.tileStyle) return;
+    state = state.copyWith(tileStyle: style);
+    await _storage.setTileStyle(style.name);
+  }
 
   Future<void> setSkin(GameSkin skin) async {
     if (skin == state.skin) return;

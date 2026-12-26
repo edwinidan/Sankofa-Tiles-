@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../../../core/theme/tile_style.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/tile_model.dart';
@@ -25,24 +26,30 @@ const _kTouchLiftDuration = Duration(milliseconds: 165);
 
 class TileWidget extends ConsumerStatefulWidget {
   final TileModel tile;
+  final TileStyle? style;
   final double width;
   final double height;
   final bool showSuitCode;
   final bool forceHideName;
   final bool isAvailable;
   final bool isCoordinatedMatch;
+  final bool isBlockedTarget;
+  final bool isIdleHint;
   final bool isHinted;
   final ValueChanged<bool>? onPressChanged;
 
   const TileWidget({
     super.key,
     required this.tile,
+    this.style,
     this.width = _kDefaultTileW,
     this.height = _kDefaultTileH,
     this.showSuitCode = true,
     this.forceHideName = false,
     this.isAvailable = false,
     this.isCoordinatedMatch = false,
+    this.isBlockedTarget = false,
+    this.isIdleHint = false,
     this.isHinted = false,
     this.onPressChanged,
   });
@@ -93,6 +100,11 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     if (widget.tile.isMismatched && !oldWidget.tile.isMismatched) {
       _shakeController.forward(from: 0);
     }
+    if (widget.isIdleHint &&
+        !oldWidget.isIdleHint &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _shakeController.forward(from: 0);
+    }
     // Snap-click when tile lifts (selection confirmed)
     if (widget.tile.isSelected && !oldWidget.tile.isSelected) {
       HapticService.selectionClick(ref.read(settingsProvider).hapticIntensity);
@@ -140,9 +152,11 @@ class _TileWidgetState extends ConsumerState<TileWidget>
 
   @override
   Widget build(BuildContext context) {
-    final showNames = ref.watch(settingsProvider).showTileNames;
+    final settings = ref.watch(settingsProvider);
+    final showNames = settings.showTileNames;
     final tile = widget.tile;
-    final assetPath = tile.def.assetPath;
+    final style = widget.style ?? settings.tileStyle;
+    final assetPath = style.face(tile.def);
     const assetScale = _kFullTileAssetScale;
     final tileW = _resolvedWidth(context);
     final tileH = _resolvedHeight(context);
@@ -186,7 +200,8 @@ class _TileWidgetState extends ConsumerState<TileWidget>
       body = _buildInteractiveTile(
         tile: tile,
         tileH: tileH,
-        child: TileBackWidget(width: tileW, height: tileH),
+        texture: style.back,
+        child: TileBackWidget(width: tileW, height: tileH, style: style),
       );
     }
     // Normal / selected (including mismatched — shake applied via outer AnimatedBuilder)
@@ -205,6 +220,7 @@ class _TileWidgetState extends ConsumerState<TileWidget>
       body = _buildInteractiveTile(
         tile: tile,
         tileH: tileH,
+        texture: assetPath,
         child: physicalTile,
       );
     }
@@ -212,8 +228,10 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     // Shake transform — no-op (offset 0) unless _shakeController is running
     return AnimatedBuilder(
       animation: _shakeController,
-      builder: (_, child) =>
-          Transform.translate(offset: Offset(_shakeX.value, 0), child: child),
+      builder: (_, child) => Transform.translate(
+        offset: Offset(_shakeX.value * (widget.isIdleHint ? .4 : 1), 0),
+        child: child,
+      ),
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),
         switchInCurve: Curves.easeOutCubic,
@@ -239,7 +257,15 @@ class _TileWidgetState extends ConsumerState<TileWidget>
         },
         child: KeyedSubtree(
           key: ValueKey('${tile.uid}_${tile.visibility}_${tile.isMatched}'),
-          child: body,
+          child: widget.isBlockedTarget
+              ? ColorFiltered(
+                  colorFilter: const ColorFilter.mode(
+                    Colors.black38,
+                    BlendMode.srcATop,
+                  ),
+                  child: body,
+                )
+              : body,
         ),
       ),
     );
@@ -248,9 +274,10 @@ class _TileWidgetState extends ConsumerState<TileWidget>
   bool get _lit =>
       widget.isAvailable &&
       !widget.tile.isMismatched &&
-      (widget.tile.isSelected || _isPressed);
+      (widget.tile.isSelected || widget.isIdleHint || _isPressed);
 
   Widget _buildInteractiveTile({
+    required String? texture,
     required TileModel tile,
     required double tileH,
     required Widget child,
@@ -258,9 +285,7 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     final reduced = MediaQuery.disableAnimationsOf(context);
     if (_lit) {
       child = TileSelectionLight(
-        assetPath: tile.isCovered
-            ? TileBackWidget.assetPath
-            : tile.def.assetPath,
+        assetPath: texture,
         reduced: reduced,
         child: child,
       );
@@ -314,7 +339,9 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     if (!widget.isAvailable || tile.isMismatched) return 0;
     if (_isPressed) return -min(12.0, tileH * .16) / tileH;
     if (widget.isHinted) return -min(8.0, tileH * 0.095) / tileH;
-    if (tile.isSelected) return -min(10.0, tileH * .13) / tileH;
+    if (tile.isSelected || widget.isIdleHint) {
+      return -min(10.0, tileH * .13) / tileH;
+    }
     return 0;
   }
 
@@ -322,7 +349,7 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     if (!widget.isAvailable || tile.isMismatched) return 1;
     if (_isPressed) return 1.22;
     if (widget.isHinted) return 1.23;
-    if (tile.isSelected) return 1.16;
+    if (tile.isSelected || widget.isIdleHint) return 1.16;
     return 1.0;
   }
 
