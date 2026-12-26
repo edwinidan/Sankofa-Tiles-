@@ -107,6 +107,7 @@ class GamePrimaryButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.tone = GameTone.primary,
+    this.showGoldRim = true,
     this.width = double.infinity,
     this.height = 60,
     this.icon,
@@ -120,6 +121,7 @@ class GamePrimaryButton extends StatelessWidget {
   final GameTone tone;
   final IconData? icon;
   final String? detail;
+  final bool showGoldRim;
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +135,7 @@ class GamePrimaryButton extends StatelessWidget {
         width: width,
         height: height,
         child: CustomPaint(
-          painter: _ButtonPainter(surface),
+          painter: _ButtonPainter(surface, showGoldRim),
           child: Padding(
             padding: EdgeInsets.fromLTRB(18, 6, 18, height * .13),
             child: FittedBox(
@@ -207,7 +209,8 @@ class GamePrimaryButton extends StatelessWidget {
 }
 
 class _ButtonPainter extends CustomPainter {
-  const _ButtonPainter(this.tone);
+  const _ButtonPainter(this.tone, this.showGoldRim);
+  final bool showGoldRim;
   final GameTone tone;
   @override
   void paint(Canvas canvas, Size size) {
@@ -220,12 +223,12 @@ class _ButtonPainter extends CustomPainter {
     canvas.drawRRect(
       rim.shift(const Offset(0, 9)),
       Paint()
-        ..color = const Color(0x85432112)
+        ..color = showGoldRim ? const Color(0x85432112) : Colors.black54
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
     );
     canvas.drawRRect(
       rim.shift(const Offset(0, 5)),
-      Paint()..color = const Color(0xff9b4d09),
+      Paint()..color = showGoldRim ? const Color(0xff9b4d09) : tone.ink,
     );
     void shade(RRect shape, List<Color> colors, List<double> stops) {
       final gradient = LinearGradient(
@@ -240,14 +243,16 @@ class _ButtonPainter extends CustomPainter {
       );
     }
 
-    canvas.drawRRect(
-      rim,
-      Paint()..shader = GameMenuTheme.goldEdge.createShader(rim.outerRect),
-    );
+    if (showGoldRim) {
+      canvas.drawRRect(
+        rim,
+        Paint()..shader = GameMenuTheme.goldEdge.createShader(rim.outerRect),
+      );
+    }
     final primary = tone == GameTone.primary;
     shade(
-      rim.deflate(9),
-      primary
+      showGoldRim ? rim.deflate(9) : rim,
+      primary && showGoldRim
           ? const [
               Color(0xffac7b04),
               Color(0xff62ad00),
@@ -258,7 +263,9 @@ class _ButtonPainter extends CustomPainter {
       const [0, .10, .85, 1],
     );
     shade(
-      RRect.fromLTRBR(11, 13, width - 11, 138, const Radius.circular(32)),
+      showGoldRim
+          ? RRect.fromLTRBR(11, 13, width - 11, 138, const Radius.circular(32))
+          : RRect.fromLTRBR(0, 0, width, 144, const Radius.circular(42)),
       [
         tone.highlight,
         primary
@@ -282,5 +289,6 @@ class _ButtonPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ButtonPainter oldDelegate) => tone != oldDelegate.tone;
+  bool shouldRepaint(_ButtonPainter oldDelegate) =>
+      tone != oldDelegate.tone || showGoldRim != oldDelegate.showGoldRim;
 }

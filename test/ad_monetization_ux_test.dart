@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -363,6 +364,9 @@ Future<GoRouter> _pumpResult(
   bool settle = true,
   bool disableAnimations = false,
 }) async {
+  // The collection preview reads the selected skin through SettingsProvider.
+  SharedPreferences.setMockInitialValues({});
+  await storage.init();
   await tester.binding.setSurfaceSize(const Size(900, 1100));
   addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -660,6 +664,21 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('score counts separately after the three stats', (tester) async {
+      await _pumpResult(tester, storage: _MemoryStorage(),
+          ads: _FakeAdMobService(), settle: false);
+      String digits() => tester.widget<Text>(
+          find.byKey(const ValueKey('result-score-counter'))).data!;
+      await tester.pump(const Duration(milliseconds: 1300));
+      expect(find.text('00:30'), findsOneWidget);
+      expect(digits(), '0');
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.text('30.0s'), findsOneWidget);
+      expect(int.parse(digits().replaceAll(',', '')), inExclusiveRange(0, 1800));
+      await tester.pumpAndSettle();
+      expect(digits(), '1,800');
+    });
+
     testWidgets('unearned stars stay visible and do not animate',
         (tester) async {
       final storage = _MemoryStorage();
@@ -700,6 +719,9 @@ void main() {
         disableAnimations: true,
       );
 
+      expect(find.text('1,800'), findsOneWidget);
+      expect(find.text('00:30'), findsOneWidget);
+      expect(find.text('30.0s'), findsOneWidget);
       expect(starOpacity(tester, 1), 1);
       expect(starOpacity(tester, 2), 1);
       expect(starOpacity(tester, 3), 1);

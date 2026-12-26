@@ -89,6 +89,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           : 'Return to Home?',
       cancel: 'Stay',
       action: 'Leave',
+      showGoldRim: false,
     );
 
     if (!mounted) return;
@@ -108,6 +109,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     required String message,
     required String cancel,
     required String action,
+    bool showGoldRim = true,
   }) => showGamePanel<bool>(
     context: context,
     title: title,
@@ -118,12 +120,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
         const SizedBox(height: 16),
         GamePrimaryButton(
           label: cancel,
+          showGoldRim: showGoldRim,
           tone: GameTone.secondary,
           onPressed: () => Navigator.pop(dialog, false),
         ),
         const SizedBox(height: 10),
         GamePrimaryButton(
           label: action,
+          showGoldRim: showGoldRim,
           tone: GameTone.danger,
           onPressed: () => Navigator.pop(dialog, true),
         ),

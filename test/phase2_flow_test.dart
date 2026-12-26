@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sankofa_tiles/core/constants/level_data.dart';
 import 'package:sankofa_tiles/core/constants/tile_unlock_data.dart';
 import 'package:sankofa_tiles/core/utils/audio_service.dart';
 import 'package:sankofa_tiles/core/utils/storage_service.dart';
@@ -10,7 +11,6 @@ import 'package:sankofa_tiles/models/game_launch_config.dart';
 import 'package:sankofa_tiles/models/game_state.dart';
 import 'package:sankofa_tiles/providers/game_provider.dart';
 import 'package:sankofa_tiles/providers/settings_provider.dart';
-import 'package:sankofa_tiles/screens/chapter/chapter_complete_screen.dart';
 import 'package:sankofa_tiles/screens/home/home_screen.dart';
 import 'package:sankofa_tiles/screens/pre_level/pre_level_screen.dart';
 import 'package:sankofa_tiles/screens/result/result_screen.dart';
@@ -115,7 +115,7 @@ void main() {
     expect(find.text('PLAY'), findsOneWidget);
   });
 
-  testWidgets('chapter recap is optional and remains accessible from results', (
+  testWidgets('chapter wins offer only the rewarded ad and next level', (
     tester,
   ) async {
     final storage = await _storage({
@@ -145,25 +145,61 @@ void main() {
             ),
           ),
         ),
-        GoRoute(
-          path: '/chapter-complete/:levelId',
-          builder: (_, state) => ChapterCompleteScreen(
-            completedLevelId: int.parse(
-              state.pathParameters['levelId'] ?? '20',
-            ),
-          ),
-        ),
       ],
     );
 
     await tester.pumpWidget(_routerApp(storage: storage, router: router));
     await tester.pumpAndSettle();
     expect(find.text('NEXT LEVEL'), findsOneWidget);
-    await tester.ensureVisible(find.text('View chapter recap'));
-    await tester.tap(find.text('View chapter recap'));
-    await tester.pumpAndSettle();
+    expect(find.text('View chapter recap'), findsNothing);
+    expect(find.text('HOME'), findsNothing);
+    expect(find.text('REPLAY'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('double-cowries-reward-button')),
+      findsOneWidget,
+    );
+    expect(find.text('Nailed It!'), findsNothing);
+    expect(find.text('4,000'), findsOneWidget);
+  });
 
-    expect(find.text('Chapter Complete'), findsOneWidget);
-    expect(find.text('Kokrobite to Ada Foah'), findsOneWidget);
+  testWidgets('final victory finishes the campaign on a compact screen', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final id = kLevels.last.id;
+    final storage = await _storage({
+      for (final tile in tileIdsUnlockedThroughLevel(id))
+        'collection_unlocked_$tile': true,
+    });
+    final router = GoRouter(
+      initialLocation: '/result',
+      routes: [
+        GoRoute(
+          path: '/result',
+          builder: (_, __) => ResultScreen(
+            gameState: GameState.initial().copyWith(
+              levelId: id,
+              status: GameStatus.won,
+            ),
+            launchConfig: GameLaunchConfig(
+              levelId: id,
+              launchMode: GameLaunchMode.normalProgression,
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/chapter-complete/$id',
+          builder: (_, __) => const Scaffold(body: Text('Campaign finished')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_routerApp(storage: storage, router: router));
+    await tester.pumpAndSettle();
+    expect(find.text('NEXT LEVEL'), findsNothing);
+    await tester.tap(find.text('FINISH'));
+    await tester.pumpAndSettle();
+    expect(find.text('Campaign finished'), findsOneWidget);
   });
 }

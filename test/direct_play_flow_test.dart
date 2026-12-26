@@ -200,7 +200,7 @@ void main() {
   });
 
   for (final result in [
-    (GameStatus.won, 'REPLAY'),
+    (GameStatus.won, 'NEXT LEVEL'),
     (GameStatus.lost, 'RETRY'),
   ]) {
     testWidgets('${result.$2} starts a fresh Relaxed board after Classic', (
@@ -228,11 +228,11 @@ void main() {
       await _tap(tester, find.text(result.$2));
       expect(find.byType(PreLevelScreen), findsNothing);
       final state = app.container.read(gameProvider);
-      expect(state.levelId, 2);
+      expect(state.levelId, result.$1 == GameStatus.won ? 3 : 2);
       expect(
         state.difficulty,
         DifficultyMode.relaxed,
-        reason: 'Replay/retry moves a finished Classic game to Relaxed',
+        reason: 'Next level or retry moves a finished Classic game to Relaxed',
       );
       expect(state.status, GameStatus.playing);
     });

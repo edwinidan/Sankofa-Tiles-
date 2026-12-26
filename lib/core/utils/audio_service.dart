@@ -110,6 +110,8 @@ class AudioService with WidgetsBindingObserver {
         minInterval: const Duration(milliseconds: 70),
         volume: 0.75,
       );
+  Future<void> playStar(int index) =>
+      _playSfx('match.ogg', volume: .32 + .16 * index);
   Future<void> playMatch() => _playSfx('match.ogg', volume: 0.9);
   Future<void> playNoMatch() => _playSfx('no_match.ogg', volume: 0.8);
   Future<void> playWin() => _playSfx('win.ogg', volume: 0.9);

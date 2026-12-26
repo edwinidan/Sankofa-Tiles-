@@ -69,7 +69,7 @@ Widget _resultHarness(
 }
 
 Future<void> _pumpUntilRevealAppears(WidgetTester tester) async {
-  for (var attempt = 0; attempt < 20; attempt++) {
+  for (var attempt = 0; attempt < 110; attempt++) {
     if (find
         .byKey(const ValueKey('artifact-tile-reveal'))
         .evaluate()

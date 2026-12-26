@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/constants/chapter_data.dart';
 import '../../core/constants/level_data.dart';
 import '../../core/constants/tile_data.dart';
 import '../../core/constants/tile_unlock_data.dart';
@@ -30,7 +29,7 @@ import '../../providers/settings_provider.dart';
 import '../../widgets/adinkra_divider.dart';
 import '../../widgets/cowrie_icon.dart';
 import '../../widgets/kente_button.dart';
-import '../../widgets/next_collection_unlock.dart';
+import '../../widgets/menu/menu_buttons.dart';
 import '../../widgets/sankofa_background.dart';
 import '../../widgets/tile_back.dart';
 import '../preview/tile_preview_screen.dart';
@@ -65,11 +64,8 @@ Future<void> showDebugUnlockRevealPreview(
     barrierDismissible: false,
     barrierColor: const Color(0xAD06172C),
     useSafeArea: false,
-    builder: (_) => _UnlockRevealDialog(
-      tile: tile,
-      currentIndex: 1,
-      totalCount: 1,
-    ),
+    builder: (_) =>
+        _UnlockRevealDialog(tile: tile, currentIndex: 1, totalCount: 1),
   );
 }
 
@@ -95,9 +91,22 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
     _audioService = ref.read(audioServiceProvider);
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 600),
+      duration: Duration(
+        milliseconds: widget.gameState.status == GameStatus.won ? 2500 : 600,
+      ),
     );
-    _fadeAnim = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
+    _fadeAnim = _controller.drive(
+      CurveTween(
+        curve: widget.gameState.status == GameStatus.won
+            ? const Interval(0, .16, curve: Curves.easeOut)
+            : Curves.easeIn,
+      ),
+    );
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed && _rewardSummary != null) {
+        _scheduleUnlockReveal(_rewardSummary!.unlockedSymbols);
+      }
+    });
 
     if (widget.gameState.status == GameStatus.won) {
       _saveResultFuture = _saveResult();
@@ -105,6 +114,12 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
     }
 
     _controller.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) _controller.value = 1;
   }
 
   Future<void> _saveResult() async {
@@ -128,14 +143,17 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
       widget.gameState.secondsElapsed,
     );
 
-    final rewardSummary =
-        await ref.read(economyProvider.notifier).grantLevelRewards(
-              gameState: widget.gameState,
-              previousStars: previousStars,
-              wasCompleted: wasCompleted,
-            );
+    final rewardSummary = await ref
+        .read(economyProvider.notifier)
+        .grantLevelRewards(
+          gameState: widget.gameState,
+          previousStars: previousStars,
+          wasCompleted: wasCompleted,
+        );
 
-    await ref.read(progressProvider).saveLevelResult(
+    await ref
+        .read(progressProvider)
+        .saveLevelResult(
           widget.gameState.levelId,
           widget.gameState.score,
           _stars,
@@ -157,7 +175,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
 
     if (mounted) {
       setState(() => _rewardSummary = rewardSummary);
-      _scheduleUnlockReveal(rewardSummary.unlockedSymbols);
+      if (_controller.isCompleted) {
+        _scheduleUnlockReveal(rewardSummary.unlockedSymbols);
+      }
     }
   }
 
@@ -244,16 +264,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
   @override
   Widget build(BuildContext context) {
     final isWin = widget.gameState.status == GameStatus.won;
-    final backLocation =
-        widget.launchConfig.isDeveloperTest ? '/developer/levels' : '/';
-    final bestScore = widget.launchConfig.isDeveloperTest
-        ? widget.gameState.score
-        : ref
-                .watch(progressProvider)
-                .getLevelResult(widget.gameState.levelId)
-                ?.bestScore ??
-            widget.gameState.score;
-
+    final backLocation = widget.launchConfig.isDeveloperTest
+        ? '/developer/levels'
+        : '/';
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -263,45 +276,61 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
         backgroundColor: context.skin.dark,
         bottomNavigationBar: isWin ? _buildPersistentWinActions(context) : null,
         body: SankofaBackground(
-          child: SafeArea(
-            child: FadeTransition(
-              opacity: _fadeAnim,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final padding = isWin
-                      ? const EdgeInsets.fromLTRB(16, 8, 16, 12)
-                      : const EdgeInsets.fromLTRB(16, 16, 16, 24);
-                  return SingleChildScrollView(
-                    padding: padding,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight > padding.vertical
-                            ? constraints.maxHeight - padding.vertical
-                            : 0,
-                      ),
-                      child: Align(
-                        alignment:
-                            isWin ? Alignment.topCenter : Alignment.center,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 520),
-                          child: isWin
-                              ? _WinContent(
-                                  gameState: widget.gameState,
-                                  stars: _stars,
-                                  bestScore: bestScore,
-                                  rewardSummary: _rewardSummary,
-                                  celebrateWithHaptics:
-                                      !widget.launchConfig.isDeveloperTest,
-                                )
-                              : _LoseContent(
-                                  gameState: widget.gameState,
-                                  launchConfig: widget.launchConfig,
-                                ),
+          child: DecoratedBox(
+            decoration: isWin
+                ? const BoxDecoration(
+                    gradient: RadialGradient(
+                      center: Alignment(0, -.47),
+                      radius: .95,
+                      colors: [
+                        Color(0xBBE99720),
+                        Color(0xAA153833),
+                        Color(0xCD021713),
+                      ],
+                      stops: [0, .54, 1],
+                    ),
+                  )
+                : const BoxDecoration(),
+            child: SafeArea(
+              child: FadeTransition(
+                opacity: _fadeAnim,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final padding = isWin
+                        ? const EdgeInsets.fromLTRB(16, 8, 16, 12)
+                        : const EdgeInsets.fromLTRB(16, 16, 16, 24);
+                    return SingleChildScrollView(
+                      padding: padding,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight > padding.vertical
+                              ? constraints.maxHeight - padding.vertical
+                              : 0,
+                        ),
+                        child: Align(
+                          alignment: Alignment.center,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 520),
+                            child: isWin
+                                ? _WinContent(
+                                    gameState: widget.gameState,
+                                    stars: _stars,
+                                    animation: _controller,
+                                    availableHeight: constraints.maxHeight,
+                                    rewardSummary: _rewardSummary,
+                                    celebrateWithHaptics:
+                                        !widget.launchConfig.isDeveloperTest,
+                                  )
+                                : _LoseContent(
+                                    gameState: widget.gameState,
+                                    launchConfig: widget.launchConfig,
+                                  ),
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -319,20 +348,17 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
         levelId: gameState.levelId,
         includeNext: gameState.levelId < kLevels.last.id,
       );
-    } else if (gameState.levelId == kLevels.last.id) {
-      actions = _ResultActions(
-        primaryLabel: 'FINISH',
-        primaryIcon: Icons.auto_awesome,
-        onPrimary: () => _continueAfterInterstitial(
-          () => context.go('/chapter-complete/${gameState.levelId}'),
-        ),
-        levelId: gameState.levelId,
-      );
-    } else if (gameState.levelId < kLevels.last.id) {
-      actions = _ResultActions(
-        primaryLabel: 'NEXT LEVEL',
-        primaryIcon: Icons.arrow_forward,
-        onPrimary: () => _continueAfterInterstitial(() {
+    } else {
+      final finalLevel = gameState.levelId >= kLevels.last.id;
+      actions = GamePrimaryButton(
+        label: finalLevel ? 'FINISH' : 'NEXT LEVEL',
+        showGoldRim: finalLevel,
+        icon: finalLevel ? Icons.auto_awesome : Icons.arrow_forward_rounded,
+        onPressed: () => _continueAfterInterstitial(() {
+          if (finalLevel) {
+            context.go('/chapter-complete/${gameState.levelId}');
+            return;
+          }
           final nextLevelId = gameState.levelId + 1;
           AnalyticsService.logNextGamePressed(nextLevelId);
           context.go(
@@ -343,56 +369,42 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
             ),
           );
         }),
-        levelId: gameState.levelId,
-      );
-    } else {
-      actions = Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'All Current Levels Completed',
-            style: AppTextStyles.archiveTitleLarge.copyWith(
-              color: SankofaGameTheme.parchmentLight,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          KenteButton(
-            label: 'RETURN HOME',
-            icon: Icons.home_outlined,
-            width: double.infinity,
-            onTap: () => _continueAfterInterstitial(() => context.go('/')),
-          ),
-        ],
       );
     }
-
-    return _PersistentActionBar(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!widget.launchConfig.isDeveloperTest &&
-              gameState.levelId < kLevels.last.id)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Next: Level ${gameState.levelId + 1} · ${getLevelById(gameState.levelId + 1)?.name ?? ""}',
-                style: AppTextStyles.bodySmall
-                    .copyWith(color: SankofaGameTheme.parchmentLight),
-                textAlign: TextAlign.center,
+    final cowries = _rewardSummary?.cowries ?? 0;
+    return ColoredBox(
+      color: const Color(0xff041b17),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(22, 8, 22, 14),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: _VictoryPop(
+              animation: _controller,
+              start: .86,
+              end: 1,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (cowries > 0) ...[
+                    FractionallySizedBox(
+                      widthFactor: .88,
+                      child: _DoubleCowriesReward(
+                        gameState: gameState,
+                        stars: _stars,
+                        cowries: cowries,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  actions,
+                ],
               ),
             ),
-          actions,
-          if (!widget.launchConfig.isDeveloperTest &&
-              isChapterFinalLevel(gameState.levelId) &&
-              gameState.levelId < kLevels.last.id)
-            TextButton(
-              onPressed: () => context.push(
-                  '/chapter-complete/${gameState.levelId}',
-                  extra: gameState.difficulty),
-              child: const Text('View chapter recap'),
-            ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -415,90 +427,337 @@ String _retryAssistanceClaimKey(GameState state) {
       '${state.shufflesUsed}:${state.hintsUsed}:${tileKey.join(',')}';
 }
 
-class _WinContent extends StatelessWidget {
-  final GameState gameState;
-  final int stars;
-  final int bestScore;
-  final RewardGrantSummary? rewardSummary;
-  final bool celebrateWithHaptics;
+class _VictoryPop extends StatelessWidget {
+  const _VictoryPop({
+    required this.animation,
+    required this.start,
+    required this.end,
+    required this.child,
+  });
+  final Animation<double> animation;
+  final double start, end;
+  final Widget child;
 
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: animation,
+    child: child,
+    builder: (context, child) {
+      final t = Interval(start, end).transform(animation.value);
+      return IgnorePointer(
+        ignoring: t == 0,
+        child: Opacity(
+          opacity: Curves.easeOut.transform(t),
+          child: Transform.scale(
+            scale: .72 + .28 * Curves.easeOutBack.transform(t),
+            child: CustomPaint(
+              foregroundPainter: _StarSparklePainter(
+                progress: t,
+                opacity: t == 1 ? 0 : math.sin(math.pi * t),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _WinContent extends StatelessWidget {
   const _WinContent({
+    required this.animation,
     required this.gameState,
     required this.stars,
-    required this.bestScore,
+    required this.availableHeight,
     required this.rewardSummary,
     required this.celebrateWithHaptics,
   });
+  final GameState gameState;
+  final int stars;
+  final double availableHeight;
+  final RewardGrantSummary? rewardSummary;
+  final bool celebrateWithHaptics;
+  final Animation<double> animation;
 
   @override
   Widget build(BuildContext context) {
-    final level = getLevelById(gameState.levelId);
-    final pairsCleared =
-        gameState.tiles.where((tile) => tile.isMatched).length ~/ 2;
+    final seconds = gameState.secondsElapsed;
+    final pairs = gameState.tiles.length ~/ 2 - gameState.remainingPairs;
+    String clock(double t) =>
+        formatClock((seconds * t).round()).padLeft(5, '0');
+    String speed(double t) =>
+        pairs > 0 ? '${(seconds * t / pairs).toStringAsFixed(1)}s' : '—';
+    String combo(double t) => '${(gameState.bestStreak * t).round()}';
+    final clean = gameState.hintsUsed == 0 && gameState.shufflesUsed == 0;
+    final stats = [
+      ('Time', clock, 'Time'),
+      ('Speed', speed, 'Average time per pair'),
+      ('Combo', combo, 'Best matching streak'),
+    ];
+    final reward = rewardSummary;
+    final compact = availableHeight < 560;
+    final tight = availableHeight < 455;
+    final statLabel = TextStyle(
+      fontSize: compact ? 19 : 22,
+      height: 1.08,
+      color: Colors.white,
+      fontWeight: FontWeight.w900,
+    );
+    final gap = SizedBox(height: compact ? 12 : 28);
+    const label = TextStyle(
+      fontSize: 16,
+      color: Colors.white,
+      fontWeight: FontWeight.w900,
+    );
+    final gold = label.copyWith(
+      color: const Color(0xffffd352),
+      fontSize: 26,
+      height: 1.1,
+      shadows: const [
+        Shadow(color: Color(0xff9d4507), offset: Offset(0, 2)),
+        Shadow(color: Colors.black, blurRadius: 5, offset: Offset(0, 3)),
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _CelebrationStars(
+          maxSize: tight
+              ? 66
+              : compact
+              ? 76
+              : 92,
+          stars: stars,
+          celebrateWithHaptics: celebrateWithHaptics,
+        ),
+        SizedBox(height: compact ? 4 : 12),
+        _VictoryPop(
+          animation: animation,
+          start: .18,
+          end: .3,
+          child: Container(
+            padding: EdgeInsets.symmetric(vertical: compact ? 6 : 10),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xff304e67), Color(0xff192d46)],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white24),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  offset: Offset(0, 4),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                for (var i = 0; i < stats.length; i++) ...[
+                  if (i > 0)
+                    const SizedBox(
+                      width: 1,
+                      height: 52,
+                      child: ColoredBox(color: Colors.white24),
+                    ),
+                  Expanded(
+                    child: _VictoryPop(
+                      animation: animation,
+                      start: .22 + i * .09,
+                      end: .35 + i * .09,
+                      child: Semantics(
+                        label: '${stats[i].$3} ${stats[i].$2(1)}',
+                        excludeSemantics: true,
+                        child: Column(
+                          children: [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(stats[i].$1, style: statLabel),
+                            ),
+                            SizedBox(
+                              height: compact ? 36 : 43,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 3,
+                                ),
+                                child: AnimatedBuilder(
+                                  animation: animation,
+                                  builder: (context, _) {
+                                    final t = Interval(
+                                      .22 + i * .09,
+                                      .39 + i * .09,
+                                      curve: Curves.easeOut,
+                                    ).transform(animation.value);
+                                    return FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        stats[i].$2(t),
+                                        style: gold.copyWith(
+                                          fontSize: compact ? 32 : 38,
+                                          letterSpacing: -1.1,
+                                          fontFeatures: const [
+                                            ui.FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        gap,
+        _ScoreCounter(
+          animation: animation,
+          score: gameState.score,
+          style: gold.copyWith(fontSize: compact ? 48 : 64),
+          labelStyle: statLabel,
+        ),
+        if (!tight)
+          _VictoryPop(
+            animation: animation,
+            start: .68,
+            end: .8,
+            child: Text(
+              clean
+                  ? 'Clean win! No hints or shuffles.'
+                  : 'Every pair matched!',
+              style: label.copyWith(fontSize: 14),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        gap,
+        if (reward != null)
+          _VictoryPop(
+            animation: animation,
+            start: .83,
+            end: .96,
+            child: Column(
+              children: [
+                if (reward.cowries > 0)
+                  CowrieAmount(
+                    amount: reward.cowries,
+                    prefix: '+',
+                    iconSize: tight ? 23 : 30,
+                    style: tight ? gold.copyWith(fontSize: 21) : gold,
+                  ),
+                if (!tight && reward.unlockedSymbols.isNotEmpty)
+                  Text(
+                    reward.unlockedSymbols.length == 1
+                        ? 'New symbol added to Collection'
+                        : '${reward.unlockedSymbols.length} new symbols added to Collection',
+                    style: label.copyWith(fontSize: 13),
+                    textAlign: TextAlign.center,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: SankofaGameTheme.appParchmentPanelDecoration,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Level Complete!',
-            style: AppTextStyles.archiveDisplayMedium.copyWith(
-              color: SankofaGameTheme.darkText,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            level?.name ?? '',
-            style: AppTextStyles.archiveBodyMedium.copyWith(
-              color: SankofaGameTheme.mutedGold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          _CelebrationStars(
-            stars: stars,
-            celebrateWithHaptics: celebrateWithHaptics,
-          ),
-          const SizedBox(height: 6),
-          _CompactResultStats(
-            score: gameState.score,
-            moves: gameState.moves,
-            streak: gameState.bestStreak,
-          ),
-          const SizedBox(height: 4),
-          _ResultDetails(
-            pairsCleared: pairsCleared,
-            shufflesUsed: gameState.shufflesUsed,
-            hintsUsed: gameState.hintsUsed,
-            secondsElapsed: gameState.secondsElapsed,
-            bestScore: bestScore,
-          ),
-          const SizedBox(height: 8),
-          _RewardReveal(summary: rewardSummary),
-          if (rewardSummary != null && rewardSummary!.cowries > 0) ...[
-            const SizedBox(height: 4),
-            _DoubleCowriesReward(
-              gameState: gameState,
-              stars: stars,
-              cowries: rewardSummary!.cowries,
+class _ScoreCounter extends StatelessWidget {
+  const _ScoreCounter({
+    required this.animation,
+    required this.score,
+    required this.style,
+    required this.labelStyle,
+  });
+  final Animation<double> animation;
+  final int score;
+  final TextStyle style, labelStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return _VictoryPop(
+      animation: animation,
+      start: .53,
+      end: .65,
+      child: Semantics(
+        label: 'Score $score',
+        excludeSemantics: true,
+        child: Column(
+          children: [
+            Text('Score', style: labelStyle),
+            AnimatedBuilder(
+              animation: animation,
+              builder: (context, _) {
+                final count = const Interval(
+                  .55,
+                  .85,
+                  curve: Curves.easeInOut,
+                ).transform(animation.value);
+                final finish = const Interval(
+                  .85,
+                  .98,
+                ).transform(animation.value);
+                final pulse = math.sin(finish * math.pi);
+                final digits = (score * count)
+                    .round()
+                    .toString()
+                    .replaceAllMapped(
+                      RegExp(r'(\d)(?=(\d{3})+$)'),
+                      (m) => '${m[1]},',
+                    );
+                return Transform.scale(
+                  scale: 1 + .14 * pulse,
+                  child: CustomPaint(
+                    foregroundPainter: _StarSparklePainter(
+                      progress: finish,
+                      opacity: pulse,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        digits,
+                        key: const ValueKey('result-score-counter'),
+                        style: style.copyWith(
+                          color: Color.lerp(
+                            style.color,
+                            Colors.white,
+                            pulse * .65,
+                          ),
+                          fontFeatures: const [ui.FontFeature.tabularFigures()],
+                          shadows: [
+                            ...style.shadows!,
+                            Shadow(
+                              color: const Color(
+                                0xffffb900,
+                              ).withValues(alpha: pulse * .9),
+                              blurRadius: 25,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ],
-          const SizedBox(height: 8),
-          if (rewardSummary != null) ...[
-            const NextCollectionUnlock(compact: true),
-            const SizedBox(height: 8),
-          ],
-          _ChapterProgressCard(levelId: gameState.levelId),
-        ],
+        ),
       ),
     );
   }
 }
 
 class _CelebrationStars extends ConsumerStatefulWidget {
+  final double maxSize;
   const _CelebrationStars({
+    required this.maxSize,
     required this.stars,
     required this.celebrateWithHaptics,
   });
@@ -522,17 +781,15 @@ class _CelebrationStarsState extends ConsumerState<_CelebrationStars>
   int get _earnedStars => widget.stars.clamp(0, 3);
 
   Duration get _totalDuration => Duration(
-        milliseconds: _starDuration.inMilliseconds +
-            math.max(0, _earnedStars - 1) * _revealGap.inMilliseconds,
-      );
+    milliseconds:
+        _starDuration.inMilliseconds +
+        math.max(0, _earnedStars - 1) * _revealGap.inMilliseconds,
+  );
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: _totalDuration,
-    );
+    _controller = AnimationController(vsync: this, duration: _totalDuration);
   }
 
   @override
@@ -550,9 +807,13 @@ class _CelebrationStarsState extends ConsumerState<_CelebrationStars>
     if (!widget.celebrateWithHaptics) return;
     final intensity = ref.read(storageServiceProvider).getHapticIntensity();
     for (var index = 0; index < _earnedStars; index++) {
-      _hapticTimers.add(Timer(_revealGap * index, () {
-        if (mounted) HapticService.selectionClick(intensity);
-      }));
+      _hapticTimers.add(
+        Timer(_revealGap * index, () {
+          if (!mounted) return;
+          HapticService.selectionClick(intensity);
+          unawaited(ref.read(audioServiceProvider).playStar(index));
+        }),
+      );
     }
   }
 
@@ -568,7 +829,8 @@ class _CelebrationStarsState extends ConsumerState<_CelebrationStars>
   double _progressFor(int index) {
     if (index >= _earnedStars) return 1;
     final elapsed = _controller.value * _totalDuration.inMilliseconds;
-    final local = (elapsed - index * _revealGap.inMilliseconds) /
+    final local =
+        (elapsed - index * _revealGap.inMilliseconds) /
         _starDuration.inMilliseconds;
     return local.clamp(0.0, 1.0);
   }
@@ -576,7 +838,7 @@ class _CelebrationStarsState extends ConsumerState<_CelebrationStars>
   @override
   Widget build(BuildContext context) {
     final availableWidth = MediaQuery.sizeOf(context).width;
-    final starSize = (availableWidth * 0.14).clamp(48.0, 58.0);
+    final starSize = (availableWidth * .22).clamp(60.0, widget.maxSize);
 
     return Semantics(
       key: const ValueKey('result-stars'),
@@ -589,14 +851,15 @@ class _CelebrationStarsState extends ConsumerState<_CelebrationStars>
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(3, (index) {
                 final earned = index < _earnedStars;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: _MetallicResultStar(
-                    key: ValueKey('result-star-${index + 1}'),
-                    opacityKey: ValueKey('result-star-opacity-${index + 1}'),
-                    earned: earned,
-                    size: starSize,
-                    progress: _progressFor(index),
+                return Expanded(
+                  child: Center(
+                    child: _MetallicResultStar(
+                      key: ValueKey('result-star-${index + 1}'),
+                      opacityKey: ValueKey('result-star-opacity-${index + 1}'),
+                      earned: earned,
+                      size: starSize,
+                      progress: _progressFor(index),
+                    ),
                   ),
                 );
               }),
@@ -626,19 +889,20 @@ class _MetallicResultStar extends StatelessWidget {
     if (!earned) return 1;
     return TweenSequence<double>([
       TweenSequenceItem(
-        tween: Tween(begin: 0.66, end: 1.14)
-            .chain(CurveTween(curve: Curves.easeOutBack)),
+        tween: Tween(
+          begin: 0.66,
+          end: 1.14,
+        ).chain(CurveTween(curve: Curves.easeOutBack)),
         weight: 62,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 1.14, end: 0.97)
-            .chain(CurveTween(curve: Curves.easeInOut)),
+        tween: Tween(
+          begin: 1.14,
+          end: 0.97,
+        ).chain(CurveTween(curve: Curves.easeInOut)),
         weight: 22,
       ),
-      TweenSequenceItem(
-        tween: Tween(begin: 0.97, end: 1),
-        weight: 16,
-      ),
+      TweenSequenceItem(tween: Tween(begin: 0.97, end: 1), weight: 16),
     ]).transform(progress);
   }
 
@@ -664,8 +928,9 @@ class _MetallicResultStar extends StatelessWidget {
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFE9B94F)
-                          .withValues(alpha: 0.52 * glow),
+                      color: const Color(
+                        0xFFE9B94F,
+                      ).withValues(alpha: 0.52 * glow),
                       blurRadius: 20,
                       spreadRadius: 3,
                     ),
@@ -759,7 +1024,8 @@ class _StarSparklePainter extends CustomPainter {
       ..color = const Color(0xFFE7B84E).withValues(alpha: opacity * 0.82);
 
     for (var index = 0; index < angles.length; index++) {
-      final point = center +
+      final point =
+          center +
           Offset(math.cos(angles[index]), math.sin(angles[index])) * radius;
       final particleSize = index.isEven ? 2.2 : 1.5;
       canvas.save();
@@ -780,264 +1046,6 @@ class _StarSparklePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _StarSparklePainter oldDelegate) =>
       oldDelegate.progress != progress || oldDelegate.opacity != opacity;
-}
-
-class _CompactResultStats extends StatelessWidget {
-  const _CompactResultStats({
-    required this.score,
-    required this.moves,
-    required this.streak,
-  });
-
-  final int score;
-  final int moves;
-  final int streak;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _ResultStat(label: 'SCORE', value: score),
-        _ResultStat(label: 'MOVES', value: moves),
-        _ResultStat(label: 'STREAK', value: streak),
-      ],
-    );
-  }
-}
-
-class _ResultStat extends StatelessWidget {
-  const _ResultStat({required this.label, required this.value});
-
-  final String label;
-  final int value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: AppTextStyles.labelSmall.copyWith(
-              color: SankofaGameTheme.mutedGold,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            '$value',
-            style: AppTextStyles.archiveTitleLarge.copyWith(
-              color: SankofaGameTheme.darkText,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ResultDetails extends StatelessWidget {
-  const _ResultDetails({
-    required this.pairsCleared,
-    required this.shufflesUsed,
-    required this.hintsUsed,
-    required this.secondsElapsed,
-    required this.bestScore,
-  });
-
-  final int pairsCleared;
-  final int shufflesUsed;
-  final int hintsUsed;
-  final int secondsElapsed;
-  final int bestScore;
-
-  @override
-  Widget build(BuildContext context) {
-    return Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(bottom: 6),
-        dense: true,
-        minTileHeight: 40,
-        visualDensity: VisualDensity.compact,
-        iconColor: SankofaGameTheme.mutedGold,
-        collapsedIconColor: SankofaGameTheme.mutedGold,
-        title: Text(
-          'View details',
-          style: AppTextStyles.bodySmall.copyWith(
-            color: SankofaGameTheme.mutedGold,
-            fontWeight: FontWeight.w700,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        children: [
-          _ScoreRow(label: 'Pairs cleared', value: '', score: pairsCleared),
-          _ScoreRow(label: 'Shuffles used', value: '', score: shufflesUsed),
-          _ScoreRow(label: 'Hints used', value: '', score: hintsUsed),
-          _ScoreRow(
-            label: 'Time',
-            value: formatClock(secondsElapsed),
-            score: 0,
-          ),
-          _ScoreRow(label: 'Best score', value: '', score: bestScore),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChapterProgressCard extends ConsumerWidget {
-  const _ChapterProgressCard({required this.levelId});
-
-  final int levelId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final chapter = chapterForLevel(levelId);
-    final progress = ref.read(progressProvider);
-    final completed = chapter.levels
-        .where((level) => progress.isLevelCompleted(level.id))
-        .length;
-    final stars = chapter.levels
-        .fold<int>(0, (sum, level) => sum + progress.getStars(level.id));
-    final levelCount = chapter.levels.length;
-    final maximumStars = levelCount * 3;
-    final remainingLevels = (levelCount - completed).clamp(0, levelCount);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: SankofaGameTheme.darkPanelDecoration(context.skin),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${chapter.title} progress',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: SankofaGameTheme.parchmentLight,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Text(
-                '$completed/$levelCount',
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: SankofaGameTheme.antiqueGold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(
-            value: levelCount == 0 ? 0 : completed / levelCount,
-            backgroundColor: context.skin.middle,
-            valueColor: const AlwaysStoppedAnimation<Color>(
-              SankofaGameTheme.antiqueGold,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            remainingLevels > 0
-                ? '$stars/$maximumStars stars · $remainingLevels levels to the chapter reward'
-                : '$stars/$maximumStars stars · Chapter reward earned',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: SankofaGameTheme.mutedLightText,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RewardReveal extends StatelessWidget {
-  const _RewardReveal({required this.summary});
-
-  final RewardGrantSummary? summary;
-
-  @override
-  Widget build(BuildContext context) {
-    if (summary == null) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: SankofaGameTheme.darkPanelDecoration(context.skin, disabled: true),
-        child: Text(
-          'Revealing rewards...',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: SankofaGameTheme.mutedLightText,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
-
-    final collectionNoun = summary!.unlockedSymbols.any(
-            (id) => kHeritageIntroductions.containsKey(id))
-        ? 'tile'
-        : 'symbol';
-    final lines = [
-      for (final entry in summary!.boosters.entries)
-        '+${entry.value} ${entry.key.label}',
-      if (summary!.newBest) 'New best result',
-      if (summary!.chapterCompleted) 'Chapter reward unlocked',
-      if (summary!.unlockedSymbols.isNotEmpty)
-        summary!.unlockedSymbols.length == 1
-            ? 'New $collectionNoun added to Collection'
-            : '${summary!.unlockedSymbols.length} new ${collectionNoun}s added to Collection',
-      for (final achievement in summary!.achievements)
-        'Achievement: $achievement',
-    ];
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: SankofaGameTheme.darkPanelDecoration(context.skin, emphasized: true),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (summary!.cowries > 0)
-                CowrieAmount(
-                  amount: summary!.cowries,
-                  prefix: '+',
-                  iconSize: 20,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: SankofaGameTheme.parchmentLight,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              Text(
-                'Balance: ${summary!.updatedBalance}',
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: SankofaGameTheme.parchmentLight,
-                ),
-              ),
-            ],
-          ),
-          if (lines.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                lines.join(' · '),
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: SankofaGameTheme.mutedLightText,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _DoubleCowriesReward extends ConsumerStatefulWidget {
@@ -1067,18 +1075,19 @@ class _DoubleCowriesRewardState extends ConsumerState<_DoubleCowriesReward> {
       widget.stars,
       widget.cowries,
     );
-    final availability =
-        ref.read(monetizationProvider.notifier).rewardedAdAvailability(
-              RewardedPlacement.doubleCompletionCowries,
-              claimKey: claimKey,
-            );
+    final availability = ref
+        .read(monetizationProvider.notifier)
+        .rewardedAdAvailability(
+          RewardedPlacement.doubleCompletionCowries,
+          claimKey: claimKey,
+        );
     final canRequest = availability.canRequest && !_rewardGranted && !_loading;
     final doubledReward = widget.cowries * 2;
     final label = _loading
         ? 'LOADING REWARDED VIDEO…'
         : canRequest
-            ? 'X2 CLAIM $doubledReward COWRIES'
-            : 'X2 REWARD CLAIMED';
+        ? 'X2 CLAIM $doubledReward COWRIES'
+        : 'X2 REWARD CLAIMED';
 
     return _RewardedCowriesButton(
       label: label,
@@ -1094,20 +1103,21 @@ class _DoubleCowriesRewardState extends ConsumerState<_DoubleCowriesReward> {
     setState(() {
       _loading = true;
     });
-    final result =
-        await ref.read(monetizationProvider.notifier).completeRewardedAd(
-              placement: RewardedPlacement.doubleCompletionCowries,
-              claimKey: claimKey,
-              baseCowries: widget.cowries,
-            );
+    final result = await ref
+        .read(monetizationProvider.notifier)
+        .completeRewardedAd(
+          placement: RewardedPlacement.doubleCompletionCowries,
+          claimKey: claimKey,
+          baseCowries: widget.cowries,
+        );
     if (!mounted) return;
     setState(() {
       _loading = false;
       _rewardGranted = result.completed;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(result.message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(result.message)));
   }
 }
 
@@ -1140,8 +1150,8 @@ class _RewardedCowriesButton extends StatelessWidget {
       label: claimed
           ? 'Double Cowries reward already claimed'
           : loading
-              ? 'Loading rewarded video'
-              : 'Watch a rewarded video to claim $doubledReward Cowries total',
+          ? 'Loading rewarded video'
+          : 'Watch a rewarded video to claim $doubledReward Cowries total',
       child: Container(
         key: const ValueKey('double-cowries-reward-button'),
         width: double.infinity,
@@ -1150,8 +1160,9 @@ class _RewardedCowriesButton extends StatelessWidget {
           borderRadius: radius,
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFCE9A35)
-                  .withValues(alpha: enabled ? 0.25 : 0.08),
+              color: const Color(
+                0xFFCE9A35,
+              ).withValues(alpha: enabled ? 0.25 : 0.08),
               blurRadius: enabled ? 16 : 8,
               spreadRadius: enabled ? 1 : 0,
             ),
@@ -1211,7 +1222,8 @@ class _RewardedCowriesButton extends StatelessWidget {
                         child: Text(
                           label,
                           maxLines: 1,
-                          style: AppTextStyles.archiveButtonText.copyWith(
+                          style: TextStyle(
+                            fontSize: 16,
                             color: foreground,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.55,
@@ -1480,44 +1492,6 @@ class _ResultActions extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _PersistentActionBar extends StatelessWidget {
-  const _PersistentActionBar({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.skin.dark,
-        border: Border(
-          top: BorderSide(
-            color: SankofaGameTheme.antiqueGold.withValues(alpha: 0.28),
-          ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.24),
-            blurRadius: 14,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: child,
-          ),
-        ),
-      ),
     );
   }
 }

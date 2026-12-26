@@ -46,6 +46,10 @@ class _OfflineAds extends AdMobService {
 
 class _PreviewAudio extends Fake implements AudioService {
   @override
+  Future<void> playWin() async {}
+  @override
+  Future<void> stopSfx() async {}
+  @override
   Future<void> startBackgroundMusic() async {}
   @override
   Future<void> stopBackgroundMusic() async {}
@@ -55,6 +59,8 @@ class _PreviewAudio extends Fake implements AudioService {
   Future<void> playTileTap() async {}
   @override
   Future<void> playMatch() async {}
+  @override
+  Future<void> playStar(int index) async {}
   @override
   Future<void> playShuffle() async {}
 }
@@ -425,6 +431,12 @@ void main() {
     await _savePreview(tester, 'settings');
     await tapIcon(tester, 'Close');
     await tapIcon(tester, 'Back');
+    for (final label in ['Stay', 'Leave']) {
+      final button = tester.widget<GamePrimaryButton>(
+        find.widgetWithText(GamePrimaryButton, label),
+      );
+      expect(button.showGoldRim, isFalse);
+    }
     await _savePreview(tester, 'quit');
     await _tapText(tester, 'Stay');
     expect(state().score, score);
