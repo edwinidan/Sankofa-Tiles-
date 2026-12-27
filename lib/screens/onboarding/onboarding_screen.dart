@@ -193,7 +193,7 @@ class _Page4 extends StatelessWidget {
       icon: Icons.wb_sunny_outlined,
       title: 'Ready to Practice?',
       body:
-          'The next screen is a short interactive tutorial. It will teach matching, blocked tiles, and hints before your first campaign level.',
+          'Try Level 0 to learn how to unlock tiles and match pairs in the four-slot tray.',
     );
   }
 }

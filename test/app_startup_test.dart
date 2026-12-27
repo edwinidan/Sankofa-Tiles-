@@ -99,9 +99,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Level 1'));
-    await _pumpUntilFound(tester, find.text('Match two identical free tiles.'));
+    await _pumpUntilFound(tester, find.text('LEVEL 0'));
 
-    expect(find.text('Match two identical free tiles.'), findsOneWidget);
+    expect(find.text('LEVEL 0'), findsOneWidget);
     expect(find.byKey(const ValueKey('entry-flow-overlay')), findsNothing);
     expect(find.text('Discover three Adinkra pairs'), findsNothing);
     expect(find.text('Before your journey begins'), findsNothing);

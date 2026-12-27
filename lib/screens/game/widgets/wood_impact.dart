@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/tile_style.dart';
 import '../../../models/game_state.dart';
 
 /// Both halves of a pair share one impact. Resolve the cached tile texture
@@ -14,10 +15,14 @@ class WoodImpact extends StatefulWidget {
     required this.tileSize,
     required this.assetPath,
     required this.seed,
+    required this.style,
+    this.finalPair = false,
   });
   final Offset center;
   final Size tileSize;
   final String? assetPath;
+  final TileStyle style;
+  final bool finalPair;
   final int seed;
 
   @override
@@ -69,6 +74,8 @@ class _WoodImpactState extends State<WoodImpact>
         widget.tileSize,
         debris,
         texture?.image,
+        widget.style,
+        widget.finalPair,
       ),
     ),
   );
@@ -80,8 +87,8 @@ class _Chip {
     shape = Path()..addPolygon(corners.map((p) => p - center).toList(), true);
     final angle = center.direction + (rng.nextDouble() - .5) * 1.25;
     velocity =
-        Offset.fromDirection(angle, 1.1 + rng.nextDouble() * 1.9) -
-        Offset(0, 1.35 + rng.nextDouble() * .95);
+        Offset.fromDirection(angle, 1.6 + rng.nextDouble() * 2.9) -
+        Offset(0, 1.65 + rng.nextDouble() * 1.4);
     spin = (rng.nextDouble() - .5) * 11;
     roll = 3 + rng.nextDouble() * 8;
     life = .72 + rng.nextDouble() * .28;
@@ -118,12 +125,12 @@ class _Debris {
         }
       }
     }
-    for (var i = 0; i < 38; i++) {
+    for (var i = 0; i < 54; i++) {
       flecks.add((
         velocity:
             Offset.fromDirection(
               rng.nextDouble() * pi * 2,
-              1.4 + rng.nextDouble() * 2.8,
+              1.7 + rng.nextDouble() * 4.0,
             ) -
             const Offset(0, 1.8),
         size: .012 + rng.nextDouble() * .03,
@@ -140,12 +147,16 @@ class _ImpactPainter extends CustomPainter {
     this.tileSize,
     this.debris,
     this.texture,
+    this.style,
+    this.finalPair,
   ) : super(repaint: clock);
   final Animation<double> clock;
   final Offset center;
   final Size tileSize;
   final _Debris debris;
   final ui.Image? texture;
+  final TileStyle style;
+  final bool finalPair;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -158,8 +169,72 @@ class _ImpactPainter extends CustomPainter {
         (PendingMatchAnimation.lifetime - PendingMatchAnimation.impact)
             .inMilliseconds;
     if (t >= 1) return;
+    final material = switch (style) {
+      TileStyle.wood => const (
+        edge: Color(0xff703208),
+        cut: Color(0xffeeac55),
+        highlight: Color(0xffffebae),
+        rim: Color(0xffffefb5),
+        streak: Color(0xffffda74),
+        dust: Color(0xffffedac),
+        glow: Color(0xffffdc53),
+        halo: Color(0xffff9d15),
+      ),
+      TileStyle.jade => const (
+        edge: Color(0xff013921),
+        cut: Color(0xff197249),
+        highlight: Color(0xff9ce5bc),
+        rim: Color(0xffd6fff0),
+        streak: Color(0xff62daaa),
+        dust: Color(0xffc2ffe1),
+        glow: Color(0xff81efbd),
+        halo: Color(0xff17a771),
+      ),
+      TileStyle.ivory => const (
+        edge: Color(0xff977e61),
+        cut: Color(0xffddc5a5),
+        highlight: Color(0xfffff6e7),
+        rim: Color(0xfffffcf4),
+        streak: Color(0xffecd6ba),
+        dust: Color(0xfffff6e5),
+        glow: Color(0xfffff0ce),
+        halo: Color(0xffe5c396),
+      ),
+    };
     final w = tileSize.width;
     canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    if (finalPair) {
+      final radius = size.longestSide * (1 - pow(1 - t, 2));
+      final gold = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 + 7 * (1 - t)
+        ..color = const Color(0xffffdf68).withValues(alpha: .85 * (1 - t));
+      canvas.drawCircle(center, radius, gold);
+      canvas.drawCircle(center, radius * .92, gold..strokeWidth = 1.5);
+      gold.style = PaintingStyle.fill;
+      for (final (index, fleck) in debris.flecks.indexed) {
+        final pos =
+            center +
+            fleck.velocity * (radius * .14) +
+            Offset(0, size.height * .62 * t * t);
+        canvas.save();
+        canvas.translate(pos.dx, pos.dy);
+        canvas.rotate(fleck.phase + 8 * t);
+        gold.color =
+            (index.isEven ? const Color(0xffffcc27) : const Color(0xfffff6ad))
+                .withValues(alpha: min(1.0, (1 - t) * 3));
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: 5,
+            height: 11 * cos(12 * t + fleck.phase).abs(),
+          ),
+          gold,
+        );
+        canvas.restore();
+      }
+    }
     canvas.translate(center.dx, center.dy);
     final paint = Paint()..filterQuality = FilterQuality.low;
     final source = texture == null
@@ -170,7 +245,7 @@ class _ImpactPainter extends CustomPainter {
             texture!.width.toDouble(),
             texture!.height.toDouble(),
           );
-    final gravity = Offset(0, 4.8 * t * t);
+    final gravity = Offset(0, 6.4 * t * t);
     final flight = t * (1.55 - .55 * t);
     for (final chip in debris.chips) {
       final fade = ((chip.life - t) / .32).clamp(0.0, 1.0);
@@ -201,17 +276,20 @@ class _ImpactPainter extends CustomPainter {
       canvas.translate(0, .045 / tilt);
       canvas.drawPath(
         chip.shape,
-        paint..color = const Color(0xff703208).withValues(alpha: fade),
+        paint..color = material.edge.withValues(alpha: fade),
       );
       canvas.restore();
 
       // Turning pieces expose a light cut surface behind the carved face.
-      final wood = Color.lerp(
-        const Color(0xffeeac55),
-        const Color(0xffffebae),
+      final surface = Color.lerp(
+        material.cut,
+        material.highlight,
         .5 + .5 * sin(angle),
       )!;
-      canvas.drawPath(chip.shape, paint..color = wood.withValues(alpha: fade));
+      canvas.drawPath(
+        chip.shape,
+        paint..color = surface.withValues(alpha: fade),
+      );
       if (texture != null && roll > 0) {
         canvas.save();
         canvas.clipPath(chip.shape, doAntiAlias: false);
@@ -223,38 +301,63 @@ class _ImpactPainter extends CustomPainter {
         );
         canvas.restore();
       }
+      // Light catches the turning facets briefly as they face the viewer.
+      final glint = pow(max(0.0, sin(angle * 2)), 10).toDouble();
+      if (glint > .04) {
+        canvas.drawPath(
+          chip.shape,
+          paint..color = material.rim.withValues(alpha: .72 * fade * glint),
+        );
+      }
       canvas.drawPath(
         chip.shape,
         paint
           ..style = PaintingStyle.stroke
           ..strokeWidth = .019
-          ..color = const Color(
-            0xffffefb5,
-          ).withValues(alpha: fade * (.8 + .2 * sin(angle))),
+          ..color = material.rim.withValues(
+            alpha: fade * (.8 + .2 * sin(angle)),
+          ),
       );
       canvas.restore();
     }
 
     paint.style = PaintingStyle.fill;
     for (final (i, fleck) in debris.flecks.indexed) {
-      final fade = (1 - t * (1 + fleck.size * 11)).clamp(0.0, 1.0);
+      final fade = ((1 - t - fleck.size * 3) * 2.4).clamp(0.0, 1.0);
       if (fade <= 0) continue;
       final pos = (fleck.velocity * flight + gravity) * w;
       final radius = w * fleck.size;
-      if (i % 3 == 0) {
+      if (i % 4 == 0) {
+        final pulse = .5 + .5 * sin(19 * t + fleck.phase * 2);
+        final r = radius * (1.4 + 3.6 * pulse);
+        paint.color = material.rim.withValues(alpha: fade * pulse);
+        canvas.drawOval(
+          Rect.fromCenter(center: pos, width: r * 2, height: r * .35),
+          paint,
+        );
+        canvas.drawOval(
+          Rect.fromCenter(center: pos, width: r * .35, height: r * 2),
+          paint,
+        );
+        canvas.drawCircle(
+          pos,
+          r * .28,
+          paint..color = Colors.white.withValues(alpha: fade),
+        );
+      } else if (i % 3 == 0) {
         final delta = Offset.fromDirection(fleck.phase + 9 * t, radius * 2.4);
         canvas.drawLine(
           pos - delta,
           pos + delta,
           paint
             ..strokeWidth = radius
-            ..color = const Color(0xffffda74).withValues(alpha: fade),
+            ..color = material.streak.withValues(alpha: fade),
         );
       } else {
         canvas.drawCircle(
           pos,
           radius,
-          paint..color = const Color(0xffffedac).withValues(alpha: fade),
+          paint..color = material.dust.withValues(alpha: fade),
         );
       }
     }
@@ -265,13 +368,22 @@ class _ImpactPainter extends CustomPainter {
       final bounds = Rect.fromCircle(center: Offset.zero, radius: r);
       canvas.drawCircle(
         Offset.zero,
+        w * (.25 + u * 1.35),
+        paint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w * .055 * (1 - u)
+          ..color = material.rim.withValues(alpha: .85 * (1 - u)),
+      );
+      paint.style = PaintingStyle.fill;
+      canvas.drawCircle(
+        Offset.zero,
         r,
         paint
           ..shader = RadialGradient(
             colors: [
               Colors.white.withValues(alpha: 1 - u),
-              const Color(0xffffdc53).withValues(alpha: .92 * (1 - u)),
-              const Color(0x00ff9d15),
+              material.glow.withValues(alpha: .92 * (1 - u)),
+              material.halo.withAlpha(0),
             ],
             stops: const [0, .48, 1],
           ).createShader(bounds),
@@ -282,6 +394,8 @@ class _ImpactPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ImpactPainter old) =>
+      old.finalPair != finalPair ||
+      old.style != style ||
       old.clock != clock ||
       old.center != center ||
       old.tileSize != tileSize ||

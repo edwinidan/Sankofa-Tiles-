@@ -109,12 +109,14 @@ class AnalyticsService {
         {'replay': replay},
       );
 
-  static void logTutorialStepCompleted(int step) =>
-      _event('tutorial_step_completed', {'step': step});
+  static void logTutorialStepCompleted(int step, bool replay) =>
+      _event('tutorial_step_completed', {'step': step, 'replay': replay});
 
-  static void logTutorialSkipped() => _event('tutorial_skipped');
+  static void logTutorialSkipped(int step, bool replay) =>
+      _event('tutorial_skipped', {'step': step, 'replay': replay});
 
-  static void logTutorialCompleted() => _event('tutorial_completed');
+  static void logTutorialCompleted(bool replay) =>
+      _event('tutorial_completed', {'replay': replay});
 
   static void logResetProgress() => _event('reset_progress');
 

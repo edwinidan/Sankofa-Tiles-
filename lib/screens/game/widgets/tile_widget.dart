@@ -1,3 +1,5 @@
+import '../../../models/game_state.dart';
+import '../../../core/scoring/level_scoring.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -13,6 +15,18 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/sankofa_game_theme.dart';
 import '../../../widgets/tile_back.dart';
 import 'tile_selection_light.dart';
+
+class TrayFlight extends Notification {
+  TrayFlight(this.tile, this.origin, this.slot, this.before, this.finalPair, this.points);
+  final int points;
+  final List<TileModel> before;
+  final bool finalPair;
+  final TileModel tile;
+  final Offset origin;
+  final int slot;
+  int get landingSlot => before.length;
+  bool get matches => slot < landingSlot;
+}
 
 bool kRunningTests = false;
 
@@ -35,6 +49,7 @@ class TileWidget extends ConsumerStatefulWidget {
   final bool isCoordinatedMatch;
   final bool isBlockedTarget;
   final bool isIdleHint;
+  final Color? selectionOutline;
   final bool isHinted;
   final ValueChanged<bool>? onPressChanged;
 
@@ -50,6 +65,7 @@ class TileWidget extends ConsumerStatefulWidget {
     this.isCoordinatedMatch = false,
     this.isBlockedTarget = false,
     this.isIdleHint = false,
+    this.selectionOutline,
     this.isHinted = false,
     this.onPressChanged,
   });
@@ -201,7 +217,11 @@ class _TileWidgetState extends ConsumerState<TileWidget>
         tile: tile,
         tileH: tileH,
         texture: style.back,
-        child: TileBackWidget(width: tileW, height: tileH, style: style),
+        child: _withDepth(
+          tile,
+          tileW,
+          TileBackWidget(width: tileW, height: tileH, style: style),
+        ),
       );
     }
     // Normal / selected (including mismatched — shake applied via outer AnimatedBuilder)
@@ -286,12 +306,31 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     if (_lit) {
       child = TileSelectionLight(
         assetPath: texture,
+        outline: widget.selectionOutline,
         reduced: reduced,
         child: child,
       );
     }
     return GestureDetector(
-      onTap: () => ref.read(gameProvider.notifier).selectTile(tile.uid),
+      onTap: () {
+        final game = ref.read(gameProvider);
+        if (game.trayMode &&
+            game.status == GameStatus.playing &&
+            !reduced &&
+            game.availableTileUids.contains(tile.uid)) {
+          final box = context.findRenderObject() as RenderBox;
+          final index = game.tray.indexWhere((t) => t.def.id == tile.def.id);
+          TrayFlight(
+            tile,
+            box.localToGlobal(box.size.center(Offset.zero)),
+            index < 0 ? game.tray.length : index,
+            game.tray,
+            game.remainingPairs == 1 && index >= 0,
+            pairScore + comboBonusForStreak(game.currentStreak + 1),
+          ).dispatch(context);
+        }
+        ref.read(gameProvider.notifier).selectTile(tile.uid);
+      },
       onTapDown: (_) {
         HapticService.tilePress(ref.read(settingsProvider).hapticIntensity);
         setState(() => _isPressed = true);
@@ -363,8 +402,6 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     bool showSuitCode = true,
     bool forceHideName = false,
     Color bgColor = AppColors.tileFace,
-    Color borderColor = Colors.transparent,
-    double borderWidth = 0,
   }) {
     late final Widget tileBody;
 
@@ -423,15 +460,10 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     }
 
     final isBlocked = !widget.isAvailable && !tile.isMatched;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(SankofaGameTheme.tileRadius),
-        border: Border.all(color: borderColor, width: borderWidth),
-        boxShadow: _lit
-            ? null
-            : SankofaGameTheme.tileShadowsForLayer(tile.layer),
-      ),
-      child: Stack(
+    return _withDepth(
+      tile,
+      tileW,
+      Stack(
         fit: StackFit.passthrough,
         children: [
           tileBody,
@@ -452,6 +484,49 @@ class _TileWidgetState extends ConsumerState<TileWidget>
             ),
         ],
       ),
+    );
+  }
+
+  Widget _withDepth(TileModel tile, double width, Widget child) {
+    // Light comes from the upper left, matching the board's layer offsets.
+    final z = tile.layer.clamp(0, 6).toDouble();
+    final scale = (width / 48).clamp(.65, 1.5);
+    final raised = _lit || tile.isMatched;
+    final lift = z + (raised ? 3 : 0);
+    final corners = BorderRadius.circular(SankofaGameTheme.tileRadius);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: corners,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .24 + .026 * z),
+            offset: Offset(1.2 + lift * .56, 3 + lift * 1.12) * scale,
+            blurRadius: (5 + lift * 1.55) * scale,
+            spreadRadius: -1.1 * scale,
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: raised ? .20 : .40),
+            offset: Offset(.55, 1.6 + lift * .23) * scale,
+            blurRadius: 2.4 * scale,
+            spreadRadius: -.45 * scale,
+          ),
+        ],
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: corners,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: .24 + .035 * z),
+            Colors.transparent,
+            Colors.transparent,
+            const Color(0x39000000),
+          ],
+          stops: const [0, .23, .78, 1],
+        ),
+      ),
+      child: child,
     );
   }
 

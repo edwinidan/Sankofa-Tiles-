@@ -10,7 +10,6 @@ import '../../../models/game_state.dart';
 import '../../../models/tile_model.dart';
 import '../../../providers/game_provider.dart';
 import '../../../providers/settings_provider.dart';
-import '../../../core/theme/app_colors.dart';
 import 'tile_widget.dart';
 import 'wood_impact.dart';
 
@@ -60,6 +59,7 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
   // this provider, so each change also rebuilds the presentation below.
   void _trackIdleHint(GameState? previous, GameState next) {
     if (previous == null ||
+        (next.trayMode && previous.moves != next.moves) ||
         previous.levelId != next.levelId ||
         next.secondsElapsed < previous.secondsElapsed ||
         previous.remainingPairs != next.remainingPairs ||
@@ -86,6 +86,10 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
     }
 
     _idleSeconds = 0;
+    if (next.trayMode) {
+      _idleHintUids = next.trayHintUids;
+      return;
+    }
     final pairs = BoardSolver.findAvailableMatchingPairs(
       next.tiles,
     ).where((p) => !p.first.isHidden && !p.second.isHidden);
@@ -363,6 +367,10 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                       key: ValueKey('burst_${matchAnimation.id}'),
                       child: IgnorePointer(
                         child: WoodImpact(
+                          finalPair:
+                              gameState.status == GameStatus.won &&
+                              matchAnimation == matchAnimations.last,
+                          style: style,
                           center: origin + Offset(tileW / 2, tileH / 2),
                           tileSize: Size(tileW, tileH),
                           assetPath: style.face(
@@ -372,44 +380,19 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                         ),
                       ),
                     ),
-              for (final matchAnimation in matchAnimations)
-                if (collisionOffsetFor(matchAnimation)
-                    case final collisionOffset?)
-                  _ScorePopOverlay(
-                    key: ValueKey('pop_${matchAnimation.id}'),
-                    x: collisionOffset.dx,
-                    y: collisionOffset.dy,
-                    tileW: tileW,
-                    tileH: tileH,
-                    startDelay: const Duration(milliseconds: 315),
-                  ),
-              if (gameState.status == GameStatus.won)
-                Positioned(
-                  left: boardLeft,
-                  top: boardTop,
-                  width: boardW,
-                  height: boardH,
-                  child: IgnorePointer(
-                    child:
-                        Container(
-                              decoration: BoxDecoration(
-                                color: AppColors.kenteGold.withValues(
-                                  alpha: 0.12,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            )
-                            .animate()
-                            .fadeIn(duration: 500.ms)
-                            .shimmer(
-                              delay: 300.ms,
-                              duration: 1400.ms,
-                              color: AppColors.kenteGold.withValues(
-                                alpha: 0.40,
-                              ),
-                            ),
-                  ),
-                ),
+              if (!reduced)
+                for (final matchAnimation in matchAnimations)
+                  if (collisionOffsetFor(matchAnimation)
+                      case final collisionOffset?)
+                    ScorePopOverlay(
+                      key: ValueKey('pop_${matchAnimation.id}'),
+                      points: matchAnimation.points,
+                      x: collisionOffset.dx,
+                      y: collisionOffset.dy,
+                      tileW: tileW,
+                      tileH: tileH,
+                      startDelay: const Duration(milliseconds: 315),
+                    ),
               if (gameState.status == GameStatus.lost)
                 Positioned(
                   left: boardLeft,
@@ -447,15 +430,17 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
 // Score pop
 // ---------------------------------------------------------------------------
 
-class _ScorePopOverlay extends StatefulWidget {
+class ScorePopOverlay extends StatefulWidget {
   final double x;
   final double y;
+  final int points;
   final double tileW;
   final double tileH;
   final Duration startDelay;
 
-  const _ScorePopOverlay({
+  const ScorePopOverlay({
     super.key,
+    required this.points,
     required this.x,
     required this.y,
     required this.tileW,
@@ -464,10 +449,10 @@ class _ScorePopOverlay extends StatefulWidget {
   });
 
   @override
-  State<_ScorePopOverlay> createState() => _ScorePopOverlayState();
+  State<ScorePopOverlay> createState() => _ScorePopOverlayState();
 }
 
-class _ScorePopOverlayState extends State<_ScorePopOverlay>
+class _ScorePopOverlayState extends State<ScorePopOverlay>
     with SingleTickerProviderStateMixin {
   late AnimationController _ctrl;
   late Animation<double> _dy;
@@ -479,7 +464,7 @@ class _ScorePopOverlayState extends State<_ScorePopOverlay>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 570),
     );
     _dy = Tween<double>(
       begin: 0,
@@ -508,18 +493,40 @@ class _ScorePopOverlayState extends State<_ScorePopOverlay>
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (_, __) => Positioned(
-        left: widget.x + widget.tileW / 2 - 22,
+        left: widget.x + widget.tileW / 2 - 34,
+        width: 68,
         top: widget.y + widget.tileH * 0.25 + _dy.value,
         child: IgnorePointer(
           child: Opacity(
             opacity: _opacity.value,
-            child: const Text(
-              '+100',
-              style: TextStyle(
-                color: AppColors.kenteGold,
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
+            child: Text(
+              '+${widget.points}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xffffe566),
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
                 shadows: [
+                  Shadow(
+                    color: Color(0xff472306),
+                    offset: Offset(-1, -1),
+                    blurRadius: 1,
+                  ),
+                  Shadow(
+                    color: Color(0xff472306),
+                    offset: Offset(1, -1),
+                    blurRadius: 1,
+                  ),
+                  Shadow(
+                    color: Color(0xff472306),
+                    offset: Offset(-1, 1),
+                    blurRadius: 1,
+                  ),
+                  Shadow(
+                    color: Color(0xff472306),
+                    offset: Offset(1, 1),
+                    blurRadius: 1,
+                  ),
                   Shadow(
                     color: Color(0xCC000000),
                     offset: Offset(1, 1),

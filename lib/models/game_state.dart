@@ -12,12 +12,14 @@ class PendingMatchAnimation {
   static const lifetime = Duration(milliseconds: 900);
 
   final int id;
+  final int points;
   final String firstTileUid;
   final String secondTileUid;
   final MatchAnimationStyle style;
 
   const PendingMatchAnimation({
     required this.id,
+    this.points = 100,
     required this.firstTileUid,
     required this.secondTileUid,
     required this.style,
@@ -27,6 +29,12 @@ class PendingMatchAnimation {
 }
 
 class GameState {
+  static const trayCapacity = 4;
+  final bool trayMode;
+  // Held tiles are marked off the board for geometry, but still need partners.
+  final List<TileModel> tray;
+  bool get trayFull => tray.length == trayCapacity;
+
   final List<TileModel> tiles;
   final GameStatus status;
   final DifficultyMode difficulty;
@@ -44,6 +52,8 @@ class GameState {
   final int bestStreak;
   final int shufflesUsed;
   // Presentation signal only; not persisted or counted as a manual shuffle.
+  final String? attemptId;
+  final bool recordedFirstMatch;
   final int automaticRefreshes;
   final bool recoveryNeeded;
   final bool canUndo;
@@ -52,6 +62,8 @@ class GameState {
   final Set<String> blockingTileUids;
 
   const GameState({
+    this.trayMode = false,
+    this.tray = const [],
     required this.tiles,
     required this.status,
     required this.difficulty,
@@ -67,6 +79,8 @@ class GameState {
     this.currentStreak = 0,
     this.bestStreak = 0,
     this.shufflesUsed = 0,
+    this.attemptId,
+    this.recordedFirstMatch = false,
     this.automaticRefreshes = 0,
     this.recoveryNeeded = false,
     this.canUndo = false,
@@ -75,22 +89,32 @@ class GameState {
     this.blockingTileUids = const {},
   });
 
-  int get remainingPairs => tiles.where((t) => !t.isMatched).length ~/ 2;
+  int get remainingPairs =>
+      (tiles.where((t) => !t.isMatched).length + tray.length) ~/ 2;
 
-  bool get hasWon => tiles.isNotEmpty && tiles.every((t) => t.isMatched);
+  bool get hasWon =>
+      tray.isEmpty && tiles.isNotEmpty && tiles.every((t) => t.isMatched);
 
   Set<String> get animatingMatchedTileIds => {
-        for (final animation in pendingMatchAnimations) ...[
-          animation.firstTileUid,
-          animation.secondTileUid,
-        ],
-      };
+    for (final animation in pendingMatchAnimations) ...[
+      animation.firstTileUid,
+      animation.secondTileUid,
+    ],
+  };
 
   Set<String> get availableTileUids {
-    return BoardSolver.getFreeTiles(tiles)
-        .where((tile) => tile.isRevealed)
-        .map((tile) => tile.uid)
-        .toSet();
+    return BoardSolver.getFreeTiles(
+      tiles,
+    ).where((tile) => tile.isRevealed).map((tile) => tile.uid).toSet();
+  }
+
+  Set<String> get trayHintUids {
+    for (final tile in BoardSolver.getFreeTiles(tiles)) {
+      if (tray.any((held) => held.def.id == tile.def.id)) return {tile.uid};
+    }
+    if (tray.length >= trayCapacity - 1) return const {};
+    final pair = BoardSolver.findAvailableMatchingPairs(tiles).firstOrNull;
+    return pair == null ? const {} : {pair.first.uid, pair.second.uid};
   }
 
   Set<String> get freeTileUids {
@@ -98,22 +122,28 @@ class GameState {
   }
 
   Set<String> get peekableTileUids {
-    return BoardSolver.getFreeTiles(tiles)
-        .where((tile) => tile.isCovered)
-        .map((tile) => tile.uid)
-        .toSet();
+    return BoardSolver.getFreeTiles(
+      tiles,
+    ).where((tile) => tile.isCovered).map((tile) => tile.uid).toSet();
   }
 
   bool get isStuck {
+    if (trayMode) {
+      if (trayFull) return true;
+      // With one slot left, only a match can prevent a loss.
+      if (tray.length == trayCapacity - 1) return trayHintUids.isEmpty;
+      return !hasWon && freeTileUids.isEmpty;
+    }
     final remaining = tiles.where((t) => !t.isMatched).length;
     if (peekableTileUids.isNotEmpty) return false;
-    final hasRevealedMove = BoardSolver.findAvailableMatchingPairs(tiles).any(
-      (pair) => pair.first.isRevealed && pair.second.isRevealed,
-    );
+    final hasRevealedMove = BoardSolver.findAvailableMatchingPairs(
+      tiles,
+    ).any((pair) => pair.first.isRevealed && pair.second.isRevealed);
     return remaining > 0 && !hasRevealedMove;
   }
 
   GameState copyWith({
+    List<TileModel>? tray,
     List<TileModel>? tiles,
     GameStatus? status,
     DifficultyMode? difficulty,
@@ -131,6 +161,8 @@ class GameState {
     int? currentStreak,
     int? bestStreak,
     int? shufflesUsed,
+    String? attemptId,
+    bool? recordedFirstMatch,
     int? automaticRefreshes,
     bool? recoveryNeeded,
     bool? canUndo,
@@ -138,51 +170,55 @@ class GameState {
     String? blockedTileUid,
     bool clearBlockedTile = false,
     Set<String>? blockingTileUids,
-  }) =>
-      GameState(
-        tiles: tiles ?? this.tiles,
-        status: status ?? this.status,
-        difficulty: difficulty ?? this.difficulty,
-        score: score ?? this.score,
-        moves: moves ?? this.moves,
-        hintsUsed: hintsUsed ?? this.hintsUsed,
-        secondsElapsed: secondsElapsed ?? this.secondsElapsed,
-        selectedTileUid: clearSelectedTile
-            ? null
-            : (selectedTileUid ?? this.selectedTileUid),
-        loadError: clearLoadError ? null : (loadError ?? this.loadError),
-        levelId: levelId ?? this.levelId,
-        pendingScorePops: pendingScorePops ?? this.pendingScorePops,
-        pendingMatchAnimations:
-            pendingMatchAnimations ?? this.pendingMatchAnimations,
-        currentStreak: currentStreak ?? this.currentStreak,
-        bestStreak: bestStreak ?? this.bestStreak,
-        shufflesUsed: shufflesUsed ?? this.shufflesUsed,
-        automaticRefreshes: automaticRefreshes ?? this.automaticRefreshes,
-        recoveryNeeded: recoveryNeeded ?? this.recoveryNeeded,
-        canUndo: canUndo ?? this.canUndo,
-        freeUndosRemaining: freeUndosRemaining ?? this.freeUndosRemaining,
-        blockedTileUid:
-            clearBlockedTile ? null : (blockedTileUid ?? this.blockedTileUid),
-        blockingTileUids: clearBlockedTile
-            ? const {}
-            : (blockingTileUids ?? this.blockingTileUids),
-      );
+  }) => GameState(
+    trayMode: trayMode,
+    tray: tray ?? this.tray,
+    tiles: tiles ?? this.tiles,
+    status: status ?? this.status,
+    difficulty: difficulty ?? this.difficulty,
+    score: score ?? this.score,
+    moves: moves ?? this.moves,
+    hintsUsed: hintsUsed ?? this.hintsUsed,
+    secondsElapsed: secondsElapsed ?? this.secondsElapsed,
+    selectedTileUid: clearSelectedTile
+        ? null
+        : (selectedTileUid ?? this.selectedTileUid),
+    loadError: clearLoadError ? null : (loadError ?? this.loadError),
+    levelId: levelId ?? this.levelId,
+    pendingScorePops: pendingScorePops ?? this.pendingScorePops,
+    pendingMatchAnimations:
+        pendingMatchAnimations ?? this.pendingMatchAnimations,
+    currentStreak: currentStreak ?? this.currentStreak,
+    bestStreak: bestStreak ?? this.bestStreak,
+    shufflesUsed: shufflesUsed ?? this.shufflesUsed,
+    attemptId: attemptId ?? this.attemptId,
+    recordedFirstMatch: recordedFirstMatch ?? this.recordedFirstMatch,
+    automaticRefreshes: automaticRefreshes ?? this.automaticRefreshes,
+    recoveryNeeded: recoveryNeeded ?? this.recoveryNeeded,
+    canUndo: canUndo ?? this.canUndo,
+    freeUndosRemaining: freeUndosRemaining ?? this.freeUndosRemaining,
+    blockedTileUid: clearBlockedTile
+        ? null
+        : (blockedTileUid ?? this.blockedTileUid),
+    blockingTileUids: clearBlockedTile
+        ? const {}
+        : (blockingTileUids ?? this.blockingTileUids),
+  );
 
   static GameState initial() => const GameState(
-        tiles: [],
-        status: GameStatus.idle,
-        difficulty: DifficultyMode.normal,
-        score: 0,
-        moves: 0,
-        hintsUsed: 0,
-        secondsElapsed: 0,
-        loadError: null,
-        levelId: 1,
-        bestStreak: 0,
-        shufflesUsed: 0,
-        recoveryNeeded: false,
-        canUndo: false,
-        freeUndosRemaining: 1,
-      );
+    tiles: [],
+    status: GameStatus.idle,
+    difficulty: DifficultyMode.normal,
+    score: 0,
+    moves: 0,
+    hintsUsed: 0,
+    secondsElapsed: 0,
+    loadError: null,
+    levelId: 1,
+    bestStreak: 0,
+    shufflesUsed: 0,
+    recoveryNeeded: false,
+    canUndo: false,
+    freeUndosRemaining: 1,
+  );
 }

@@ -13,11 +13,13 @@ class TileSelectionLight extends StatefulWidget {
     required this.assetPath,
     required this.child,
     required this.reduced,
+    this.outline,
   });
 
   final String? assetPath;
   final Widget child;
   final bool reduced;
+  final Color? outline;
 
   @override
   State<TileSelectionLight> createState() => _TileSelectionLightState();
@@ -66,11 +68,24 @@ class _TileSelectionLightState extends State<TileSelectionLight> {
 
   @override
   Widget build(BuildContext context) {
-    final color = context.skin == GameSkin.green
-        ? const Color(0xff74ff48)
-        : const Color(0xff41daff);
+    final color = widget.outline ??
+        (context.skin == GameSkin.green
+            ? const Color(0xff74ff48)
+            : const Color(0xff41daff));
+    // Keep the tutorial outline visible even while the texture is loading.
+    final face = widget.outline == null
+        ? widget.child
+        : DecoratedBox(
+            key: const ValueKey('tile-selection-outline'),
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: color, width: 3),
+            ),
+            child: widget.child,
+          );
     final image = _texture?.image;
-    if (image == null && widget.assetPath != null) return widget.child;
+    if (image == null && widget.assetPath != null) return face;
     return TweenAnimationBuilder<double>(
       duration: widget.reduced
           ? Duration.zero
@@ -89,7 +104,7 @@ class _TileSelectionLightState extends State<TileSelectionLight> {
           child: face,
         );
       },
-      child: widget.child,
+      child: face,
     );
   }
 }

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_text_styles.dart';
+import '../../core/theme/game_menu_theme.dart';
 import '../../core/theme/game_skin.dart';
 import '../../core/theme/sankofa_game_theme.dart';
 import '../../core/utils/analytics_service.dart';
@@ -13,366 +14,426 @@ import '../../core/utils/haptic_service.dart';
 import '../../models/tile_model.dart';
 import '../../providers/game_provider.dart';
 import '../../providers/settings_provider.dart';
-import '../../widgets/kente_button.dart';
+import '../../widgets/menu/menu_buttons.dart';
+import '../../widgets/menu/menu_motion.dart';
 import '../../widgets/sankofa_background.dart';
 import '../game/widgets/tile_widget.dart';
 import 'tutorial_controller.dart';
+import '../game/widgets/tile_tray.dart';
 
 class TutorialScreen extends ConsumerStatefulWidget {
   const TutorialScreen({super.key, this.replay = false});
   final bool replay;
-
   @override
   ConsumerState<TutorialScreen> createState() => _TutorialScreenState();
 }
 
 class _TutorialScreenState extends ConsumerState<TutorialScreen> {
-  late final TutorialController _controller;
-  Timer? _feedbackTimer;
-  Timer? _advanceTimer;
+  final _controller = TutorialController();
+  final _rack = GlobalKey();
+  TrayFlight? _flight;
+  bool _dealt = false;
+  bool _landed = false, _arrived = false, _leaving = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = TutorialController()..addListener(_refresh);
     AnalyticsService.logTutorialStarted(replay: widget.replay);
   }
 
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
   Future<void> _finish({required bool skipped}) async {
-    _feedbackTimer?.cancel();
-    _advanceTimer?.cancel();
-    await ref.read(storageServiceProvider).setTutorialComplete();
+    if (_leaving) return;
+    _leaving = true;
+    if (!widget.replay) {
+      await ref.read(storageServiceProvider).setTutorialComplete();
+      if (!mounted) return;
+    }
     if (skipped) {
-      AnalyticsService.logTutorialSkipped();
+      AnalyticsService.logTutorialSkipped(
+        _controller.lessonNumber,
+        widget.replay,
+      );
     } else {
-      AnalyticsService.logTutorialCompleted();
+      AnalyticsService.logTutorialCompleted(widget.replay);
     }
-    unawaited(ref.read(audioServiceProvider).stopGameAudio());
-    if (mounted) context.go(skipped ? '/' : '/game/1');
+    if (widget.replay && context.canPop()) {
+      context.pop();
+    } else {
+      unawaited(ref.read(audioServiceProvider).stopGameAudio());
+      context.go(skipped || widget.replay ? '/' : '/game/1');
+    }
   }
 
-  void _tapTile(String uid) {
-    final result = _controller.tap(uid);
-    final settings = ref.read(settingsProvider);
-    if (result == TutorialTapResult.matched) {
-      ref.read(audioServiceProvider).playMatch();
-      HapticService.sequence(settings.hapticIntensity, [0, 80]);
-      AnalyticsService.logTutorialStepCompleted(_controller.lessonNumber);
-      if (_controller.lessonComplete) {
-        _advanceTimer?.cancel();
-        _advanceTimer = Timer(const Duration(milliseconds: 650), () {
-          if (mounted) _controller.advanceLesson();
-        });
+  void _tap(TileModel tile, Offset origin) {
+    if (_flight != null || _leaving) return;
+    final before = _controller.game;
+    if (!_controller.collect(tile.uid)) return;
+    final after = _controller.game;
+    final slot = before.tray.indexWhere((t) => t.def.id == tile.def.id);
+    HapticService.tilePress(ref.read(settingsProvider).hapticIntensity);
+    ref.read(audioServiceProvider).playTileTap();
+    setState(() {
+      _flight = TrayFlight(
+        tile,
+        origin,
+        slot < 0 ? before.tray.length : slot,
+        before.tray,
+        _controller.cleared,
+        after.score - before.score,
+      );
+    });
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _arrive();
+      if (_flight != null) _finishFlight();
+    }
+  }
+
+  void _arrive() {
+    if (_arrived || _flight == null) return;
+    if (!_flight!.matches) {
+      _finishFlight();
+      return;
+    }
+    setState(() => _arrived = true);
+    ref.read(audioServiceProvider).playMatch();
+    HapticService.sequence(ref.read(settingsProvider).hapticIntensity, [0, 80]);
+  }
+
+  void _finishFlight() {
+    setState(() {
+      _flight = null;
+      _landed = _arrived = false;
+      final game = _controller.game;
+      if (game.moves == 2 || game.hasWon) {
+        AnalyticsService.logTutorialStepCompleted(
+          game.hasWon ? 2 : 1,
+          widget.replay,
+        );
       }
-    } else if (result == TutorialTapResult.blocked ||
-        result == TutorialTapResult.covered ||
-        result == TutorialTapResult.mismatch) {
-      HapticService.tilePress(settings.hapticIntensity);
-      _feedbackTimer?.cancel();
-      _feedbackTimer = Timer(const Duration(milliseconds: 1100), () {
-        if (mounted) _controller.clearFeedback();
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _feedbackTimer?.cancel();
-    _advanceTimer?.cancel();
-    _controller.removeListener(_refresh);
-    _controller.dispose();
-    super.dispose();
+      if (game.hasWon) ref.read(audioServiceProvider).playWin();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final complete = _controller.lesson == TutorialLesson.completed;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final game = _controller.game;
+    final flight = _flight;
+    final (text, emphasis) = _controller.instruction;
     return Scaffold(
       backgroundColor: context.skin.dark,
-      body: SankofaBackground(
-        child: SafeArea(
-          child: complete
-              ? _TutorialCompletion(onPlay: () => _finish(skipped: false))
-              : LayoutBuilder(builder: (context, constraints) {
-                  final compact = constraints.maxHeight < 650;
-                  return Column(
-                    children: [
-                      _TutorialHud(
-                        lesson: _controller.lessonNumber,
-                        matched: _controller.lessonPairsMatched,
-                        target: _controller.lessonPairTarget,
-                        onSkip: () => _finish(skipped: true),
-                      ),
-                      Padding(
-                        padding:
-                            EdgeInsets.fromLTRB(18, compact ? 5 : 10, 18, 0),
-                        child:
-                            _InstructionBanner(text: _controller.instruction),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding:
-                              EdgeInsets.fromLTRB(8, compact ? 4 : 10, 8, 8),
-                          child: TutorialBoard(
-                            controller: _controller,
-                            reducedMotion: reducedMotion,
-                            onTapTile: _tapTile,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          SankofaBackground(
+            child: SafeArea(
+              child: _controller.cleared && flight == null
+                  ? _TutorialCompletion(
+                      replay: widget.replay,
+                      score: game.score,
+                      pairs: game.tiles.length ~/ 2,
+                      onPlay: () => _finish(skipped: false),
+                    )
+                  : Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'LEVEL 0',
+                                  style: AppTextStyles.archiveLabelSmall
+                                      .copyWith(
+                                        color: SankofaGameTheme.antiqueGold,
+                                      ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => _finish(skipped: true),
+                                child: Text(
+                                  'Skip',
+                                  style: AppTextStyles.bodySmall.copyWith(
+                                    color: SankofaGameTheme.parchmentLight,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                }),
-        ),
+                        TileTray(
+                          flight != null && !_arrived
+                              ? game.copyWith(tray: flight.before)
+                              : game,
+                          key: _rack,
+                          landed: _landed && !_arrived ? flight : null,
+                        ),
+                        const SizedBox(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: _InstructionBanner(
+                              text: text,
+                              emphasis: emphasis,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: TutorialBoard(
+                              controller: _controller,
+                              dealt: reduced || _dealt,
+                              onDealt: () => setState(() => _dealt = true),
+                              reducedMotion: reduced,
+                              busy: flight != null,
+                              onTapTile: _tap,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+          if (flight != null)
+            TrayStrike(
+              key: ValueKey(flight.tile.uid),
+              flight: flight,
+              rack: _rack,
+              landed: _landed,
+              onLanding: () => setState(() => _landed = true),
+              onArrival: _arrive,
+              onFinished: _finishFlight,
+            ),
+        ],
       ),
     );
   }
 }
 
-class _TutorialHud extends StatelessWidget {
-  const _TutorialHud(
-      {required this.lesson,
-      required this.matched,
-      required this.target,
-      required this.onSkip});
-  final int lesson, matched, target;
-  final VoidCallback onSkip;
-
+class _InstructionBanner extends StatelessWidget {
+  const _InstructionBanner({required this.text, required this.emphasis});
+  final String text, emphasis;
   @override
   Widget build(BuildContext context) => Semantics(
-        label: 'Tutorial lesson $lesson of 5. Pairs $matched of $target.',
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 10, 0),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text('TUTORIAL  •  LEVEL 0.5',
-                        style: AppTextStyles.archiveLabelSmall.copyWith(
-                            color: SankofaGameTheme.antiqueGold,
-                            fontWeight: FontWeight.w900)),
-                    Text('Lesson $lesson / 5',
-                        style: AppTextStyles.bodySmall
-                            .copyWith(color: SankofaGameTheme.parchmentLight)),
-                  ])),
-              TextButton(
-                  onPressed: onSkip,
-                  child: Text('Skip',
-                      style: AppTextStyles.bodySmall
-                          .copyWith(color: SankofaGameTheme.mutedGold))),
-            ]),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Flexible(
-                  child: Wrap(
-                      alignment: WrapAlignment.center,
-                      children: List.generate(
-                          target,
-                          (index) => AnimatedContainer(
-                                duration: const Duration(milliseconds: 250),
-                                margin: const EdgeInsets.all(3),
-                                width: 28,
-                                height: 18,
-                                decoration: BoxDecoration(
-                                    color: index < matched
-                                        ? SankofaGameTheme.antiqueGold
-                                        : context.skin.middle
-                                            .withValues(alpha: .65),
-                                    border: Border.all(
-                                        color: SankofaGameTheme.mutedGold),
-                                    borderRadius: BorderRadius.circular(4)),
-                              )))),
-              const SizedBox(width: 8),
-              Text('$matched / $target',
-                  style: AppTextStyles.bodySmall.copyWith(
-                      color: SankofaGameTheme.parchmentLight,
-                      fontWeight: FontWeight.bold)),
-            ]),
-          ]),
+    liveRegion: true,
+    header: true,
+    label: text,
+    excludeSemantics: true,
+    child: AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 260),
+      child: Container(
+        key: ValueKey(text),
+        width: double.infinity,
+        constraints: const BoxConstraints(minHeight: 66),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [
+              SankofaGameTheme.parchmentLight,
+              SankofaGameTheme.parchmentDark,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: SankofaGameTheme.antiqueGold, width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black38,
+              blurRadius: 12,
+              offset: Offset(0, 5),
+            ),
+          ],
         ),
-      );
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: text.split(emphasis).first),
+              TextSpan(
+                text: emphasis,
+                style: const TextStyle(
+                  color: Color(0xff943608),
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              TextSpan(text: text.split(emphasis).last),
+            ],
+          ),
+          textAlign: TextAlign.center,
+          style: AppTextStyles.archiveTitleLarge.copyWith(
+            color: SankofaGameTheme.darkText,
+            fontSize: 18,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
-class _InstructionBanner extends StatelessWidget {
-  const _InstructionBanner({required this.text});
-  final String text;
+class TutorialBoard extends StatelessWidget {
+  const TutorialBoard({
+    super.key,
+    required this.controller,
+    required this.dealt,
+    required this.onDealt,
+    required this.reducedMotion,
+    required this.busy,
+    required this.onTapTile,
+  });
+  final TutorialController controller;
+  final bool reducedMotion, busy, dealt;
+  final VoidCallback onDealt;
+  final void Function(TileModel, Offset) onTapTile;
+
   @override
-  Widget build(BuildContext context) => Semantics(
-        liveRegion: true,
-        header: true,
-        label: text,
-        child: AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 260),
-          child: Container(
-            key: UniqueKey(),
-            width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 66),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-                gradient: const LinearGradient(colors: [
-                  SankofaGameTheme.parchmentLight,
-                  SankofaGameTheme.parchmentDark
-                ]),
-                borderRadius: BorderRadius.circular(14),
-                border:
-                    Border.all(color: SankofaGameTheme.antiqueGold, width: 1.5),
-                boxShadow: const [
-                  BoxShadow(
-                      color: Colors.black38,
-                      blurRadius: 12,
-                      offset: Offset(0, 5))
-                ]),
-            child: Text(text,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: AppTextStyles.archiveTitleLarge
-                    .copyWith(color: SankofaGameTheme.darkText, fontSize: 20)),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final w = min(110.0, min(c.maxWidth / 3.4, c.maxHeight / 3.1));
+      final h = w * 1.31;
+      final target = controller.target;
+      final raised = dealt && !busy ? target : null;
+      final tiles = controller.game.tiles.where((t) => !t.isMatched).toList()
+        ..sort((a, b) {
+          if (a == b) return 0;
+          if (a == raised) return 1;
+          if (b == raised) return -1;
+          return a.layer.compareTo(b.layer);
+        });
+      Offset position(TileModel t) => Offset(t.col * w / 2, t.row * h / 2);
+      return Align(
+        alignment: const Alignment(0, -.16),
+        child: IgnorePointer(
+          ignoring: busy,
+          child: SizedBox(
+            width: w * 3,
+            height: h * 2,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (final tile in tiles)
+                  Positioned(
+                    key: ValueKey(tile.uid),
+                    left: position(tile).dx,
+                    top: position(tile).dy,
+                    width: w,
+                    height: h,
+                    child: _LayerEntrance(
+                      layer: tile.layer,
+                      reduced: reducedMotion,
+                      child: Builder(
+                        builder: (ctx) {
+                          final active = !busy && tile == target;
+                          return Semantics(
+                            button: true,
+                            enabled: active && controller.isFree(tile),
+                            label:
+                                '${tile.def.name}. ${active && controller.isFree(tile)
+                                    ? "Tap to move to the tray."
+                                    : controller.isFree(tile)
+                                    ? "Wait for the hand."
+                                    : "Blocked."}',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: !active
+                                  ? null
+                                  : () {
+                                      final box =
+                                          ctx.findRenderObject() as RenderBox;
+                                      onTapTile(
+                                        tile,
+                                        box.localToGlobal(
+                                          box.size.center(Offset.zero),
+                                        ),
+                                      );
+                                    },
+                              child: IgnorePointer(
+                                child: TileWidget(
+                                  tile: tile,
+                                  width: w,
+                                  height: h,
+                                  isAvailable: controller.isFree(tile),
+                                  isIdleHint: tile == raised,
+                                  selectionOutline: const Color(0xff74ff48),
+                                  forceHideName: true,
+                                  showSuitCode: false,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                if (target != null)
+                  AnimatedPositioned(
+                    duration: reducedMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 260),
+                    curve: Curves.easeInOut,
+                    left: position(target).dx,
+                    top: position(target).dy,
+                    width: w,
+                    height: h,
+                    child: IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: busy ? .25 : 1,
+                        duration: reducedMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 120),
+                        child: _LayerEntrance(
+                          layer: 1,
+                          onEnd: dealt ? null : onDealt,
+                          reduced: reducedMotion,
+                          child: TutorialPointer(reducedMotion: reducedMotion),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       );
+    },
+  );
 }
 
-@visibleForTesting
-class TutorialBoard extends StatelessWidget {
-  const TutorialBoard(
-      {super.key,
-      required this.controller,
-      required this.reducedMotion,
-      required this.onTapTile});
-  final TutorialController controller;
-  final bool reducedMotion;
-  final ValueChanged<String> onTapTile;
+class _LayerEntrance extends StatelessWidget {
+  const _LayerEntrance({
+    this.onEnd,
+    required this.layer,
+    required this.reduced,
+    required this.child,
+  });
+  final VoidCallback? onEnd;
+  final int layer;
+  final bool reduced;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        final paintTiles = [...controller.tiles]..sort((a, b) {
-            final layerOrder = a.layer.compareTo(b.layer);
-            if (layerOrder != 0) return layerOrder;
-            if (a.isSelected == b.isSelected) return 0;
-            return a.isSelected ? 1 : -1;
-          });
-        final minCol = controller.tiles.map((tile) => tile.col).reduce(min);
-        final maxCol = controller.tiles.map((tile) => tile.col).reduce(max);
-        final minRow = controller.tiles.map((tile) => tile.row).reduce(min);
-        final maxRow = controller.tiles.map((tile) => tile.row).reduce(max);
-        final logicalColumns = (maxCol - minCol) / 2 + 1;
-        final logicalRows = (maxRow - minRow) / 2 + 1;
-        final tileW = min(c.maxWidth / (logicalColumns + .12),
-            c.maxHeight / (logicalRows * 1.34 + .25));
-        final width = tileW.clamp(64.0, 112.0);
-        final height = width * 1.31;
-        final boardW = c.maxWidth;
-        final colStep = width * .5125;
-        final rowStep = height * .53;
-        final contentW = (maxCol - minCol) * colStep + width;
-        final contentH = (maxRow - minRow) * rowStep + height;
-        final boardH = min(c.maxHeight, contentH + 24);
-        return Center(
-            child: RepaintBoundary(
-                child: SizedBox(
-          width: boardW,
-          height: boardH,
-          child: Stack(clipBehavior: Clip.none, children: [
-            Positioned.fill(
-                child: CustomPaint(painter: _BoardAtmospherePainter())),
-            for (final tile in paintTiles)
-              _positionedTile(context, tile, minCol, minRow, width, height,
-                  colStep, rowStep, contentW, contentH, boardW, boardH),
-          ]),
-        )));
-      });
-
-  Widget _positionedTile(
-      BuildContext context,
-      TileModel tile,
-      int minCol,
-      int minRow,
-      double width,
-      double height,
-      double colStep,
-      double rowStep,
-      double contentW,
-      double contentH,
-      double boardW,
-      double boardH) {
-    var left = (boardW - contentW) / 2 + (tile.col - minCol) * colStep;
-    var top = (boardH - contentH) / 2 + (tile.row - minRow) * rowStep;
-    if (tile.layer > 0) {
-      top -= height * .10 * tile.layer;
-      left += width * .055 * tile.layer;
-    }
-    final free = controller.isFree(tile);
-    final covered = controller.isCovered(tile);
-    final target = tile.uid == controller.targetUid;
-    final semantics = tile.isCovered
-        ? 'Face-down tile. ${free ? 'Free. Tap to reveal.' : covered ? 'Covered by another tile.' : 'Blocked on both sides.'}'
-        : '${tile.def.name} tile. ${tile.isMatched ? 'Matched.' : tile.isSelected ? 'Selected. Find its matching tile.' : covered ? 'Covered by another tile.' : free ? 'Free. Tap to select.' : 'Blocked on both sides.'}';
-    return AnimatedPositioned(
-      key: ValueKey(tile.uid),
-      duration:
-          reducedMotion ? Duration.zero : const Duration(milliseconds: 450),
-      curve: Curves.easeOutCubic,
-      left: left,
-      top: top,
-      width: width,
-      height: height,
-      child: Semantics(
-          button: !tile.isMatched,
-          label: semantics,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onTapTile(tile.uid),
-            child: Stack(clipBehavior: Clip.none, children: [
-              AnimatedOpacity(
-                  duration: const Duration(milliseconds: 280),
-                  opacity: tile.isMatched ? 0 : 1,
-                  child: IgnorePointer(
-                      child: TileWidget(
-                          tile: tile,
-                          width: width,
-                          height: height,
-                          isAvailable: free,
-                          isHinted: false,
-                          isCoordinatedMatch: tile.isMatched,
-                          showSuitCode: true,
-                          forceHideName: width < 78))),
-              if (target && !tile.isMatched)
-                Positioned.fill(
-                    child: IgnorePointer(
-                        child: Container(
-                  key: ValueKey('tutorial-target-glow-${tile.uid}'),
-                  margin: EdgeInsets.all(width * .035),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(width * .12),
-                    border: Border.all(
-                      color: SankofaGameTheme.antiqueGold.withValues(alpha: .8),
-                      width: 2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color:
-                            SankofaGameTheme.antiqueGold.withValues(alpha: .28),
-                        blurRadius: 16,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                ))),
-              if (target && !tile.isMatched)
-                Positioned.fill(
-                    child: IgnorePointer(
-                        child: TutorialPointer(reducedMotion: reducedMotion))),
-            ]),
-          )),
+  Widget build(BuildContext context) {
+    if (reduced) return child;
+    final distance = MediaQuery.sizeOf(context).width;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 780),
+      onEnd: onEnd,
+      curve: Interval(
+        layer * .40,
+        .60 + layer * .40,
+        curve: Curves.easeOutCubic,
+      ),
+      builder: (_, t, child) => IgnorePointer(
+        ignoring: t < 1,
+        child: Transform.translate(
+          offset: Offset((t - 1) * distance, 0),
+          child: child,
+        ),
+      ),
+      child: child,
     );
   }
 }
@@ -391,7 +452,9 @@ class _TutorialPointerState extends State<TutorialPointer>
   void initState() {
     super.initState();
     _animation = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1200));
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    );
     if (!widget.reducedMotion && !kRunningTests) _animation.repeat();
   }
 
@@ -413,82 +476,223 @@ class _TutorialPointerState extends State<TutorialPointer>
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-      child: AnimatedBuilder(
-          animation: _animation,
-          builder: (_, __) {
-            final value = widget.reducedMotion ? .35 : _animation.value;
-            final pulse = sin(value * pi);
-            return Align(
-                alignment: const Alignment(.62, .72),
-                child: Transform.scale(
-                  scale: 1 - pulse * .12,
-                  child: Container(
-                      width: 30 + value * 16,
-                      height: 30 + value * 16,
-                      decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: SankofaGameTheme.antiqueGold
-                              .withValues(alpha: .14 * (1 - value)),
-                          border: Border.all(
-                              color: SankofaGameTheme.antiqueGold,
-                              width: 2.5 - value))),
-                ));
-          }));
+    child: AnimatedBuilder(
+      animation: _animation,
+      builder: (_, __) {
+        final value = widget.reducedMotion ? .35 : _animation.value;
+        final pulse = sin(value * pi);
+        return Align(
+          alignment: const Alignment(.36, .44),
+          child: Transform.translate(
+            offset: Offset(8, 15 + 8 * (1 - pulse)),
+            child: Transform.rotate(
+              angle: -.42,
+              child: Transform.scale(
+                scale: 1 - .12 * pulse,
+                child: const Icon(
+                  Icons.touch_app_rounded,
+                  size: 54,
+                  color: Colors.white,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black87,
+                      blurRadius: 6,
+                      offset: Offset(1, 3),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _TutorialCompletion extends StatelessWidget {
-  const _TutorialCompletion({required this.onPlay});
+  const _TutorialCompletion({
+    required this.onPlay,
+    required this.replay,
+    required this.score,
+    required this.pairs,
+  });
   final VoidCallback onPlay;
+  final bool replay;
+  final int score, pairs;
+
+  Widget _completionStar(double angle) => Transform.rotate(
+    angle: angle,
+    child: Image.asset(
+      'assets/images/level_complete_star.png',
+      width: 28,
+      excludeFromSemantics: true,
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) => Center(
-          child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Semantics(
-            liveRegion: true,
-            label: 'Tutorial completed.',
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 374),
+          child: GameMenuEntrance(
             child: Container(
-              constraints: const BoxConstraints(maxWidth: 430),
-              padding: const EdgeInsets.all(28),
-              decoration: SankofaGameTheme.appParchmentPanelDecoration,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.auto_awesome,
-                    size: 54, color: SankofaGameTheme.antiqueGold),
-                const SizedBox(height: 14),
-                Text('Tutorial Complete',
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.displaySmall
-                        .copyWith(color: SankofaGameTheme.darkText)),
-                const SizedBox(height: 10),
-                Text('You are ready to begin your journey.',
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.archiveBodyMedium
-                        .copyWith(color: SankofaGameTheme.darkText)),
-                const SizedBox(height: 24),
-                KenteButton(
-                    label: 'PLAY LEVEL 1',
-                    icon: Icons.play_arrow_rounded,
-                    width: double.infinity,
-                    onTap: onPlay),
-              ]),
-            )),
-      ));
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                gradient: GameMenuTheme.goldEdge,
+                borderRadius: BorderRadius.circular(28),
+                boxShadow: const [
+                  BoxShadow(color: Color(0xff87480c), offset: Offset(0, 3)),
+                  BoxShadow(
+                    color: Colors.black54,
+                    blurRadius: 24,
+                    offset: Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(25),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [skin.panel, skin.border, skin.middle],
+                    stops: const [0, .48, 1],
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        _completionStar(-.24),
+                        Expanded(
+                          child: Semantics(
+                            liveRegion: true,
+                            header: true,
+                            child: Text(
+                              'Tutorial Complete',
+                              textAlign: TextAlign.center,
+                              style: GameMenuTheme.panelTitle.copyWith(
+                                fontSize: 23,
+                                shadows: [
+                                  Shadow(
+                                    color: skin.dark,
+                                    offset: const Offset(0, 2),
+                                    blurRadius: 3,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        _completionStar(.24),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: skin.dark.withValues(alpha: .52),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0x55ffe8a5)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _TutorialStat(
+                              value: pairs,
+                              label: 'Pairs matched',
+                            ),
+                          ),
+                          const SizedBox(
+                            height: 42,
+                            child: VerticalDivider(
+                              width: 1,
+                              color: Color(0x55ffe8a5),
+                            ),
+                          ),
+                          Expanded(
+                            child: TweenAnimationBuilder<int>(
+                              tween: IntTween(
+                                begin: reduced ? score : 0,
+                                end: score,
+                              ),
+                              duration: reduced
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 650),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, points, child) => _TutorialStat(
+                                value: points,
+                                label: 'Points',
+                                finalValue: score,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    GamePrimaryButton(
+                      label: replay ? 'DONE' : 'PLAY LEVEL 1',
+                      icon: replay
+                          ? Icons.check_rounded
+                          : Icons.play_arrow_rounded,
+                      onPressed: onPlay,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _BoardAtmospherePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = SankofaGameTheme.antiqueGold.withValues(alpha: .055);
-    canvas.drawCircle(Offset(size.width / 2, size.height / 2),
-        size.shortestSide * .43, paint);
-    final ring = Paint()
-      ..color = SankofaGameTheme.antiqueGold.withValues(alpha: .12)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    canvas.drawCircle(
-        Offset(size.width / 2, size.height / 2), size.shortestSide * .34, ring);
-  }
+class _TutorialStat extends StatelessWidget {
+  const _TutorialStat({
+    required this.value,
+    required this.label,
+    this.finalValue,
+  });
+  final int value;
+  final int? finalValue;
+  final String label;
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget build(BuildContext context) => Semantics(
+    label: '${finalValue ?? value} $label',
+    excludeSemantics: true,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$value',
+          style: GameMenuTheme.panelTitle.copyWith(
+            color: GameMenuTheme.gold,
+            fontSize: 30,
+            shadows: const [
+              Shadow(color: Color(0xff76390b), offset: Offset(0, 2)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: GameMenuTheme.caption.copyWith(color: GameMenuTheme.cream),
+        ),
+      ],
+    ),
+  );
 }
