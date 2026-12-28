@@ -316,6 +316,62 @@ class QuickPreferences extends ConsumerWidget {
   }
 }
 
+String _hapticLabel(HapticIntensity level) =>
+    level.name[0].toUpperCase() + level.name.substring(1);
+
+class _PauseToggle extends StatelessWidget {
+  const _PauseToggle({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const width = 66.0;
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(label, style: context.skin.body),
+          onTap: () => onChanged(!value),
+          trailing: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onHorizontalDragEnd: (details) {
+              final next = details.localPosition.dx >= width / 2;
+              if (next != value) onChanged(next);
+            },
+            child: SizedBox(
+              width: width,
+              height: 48,
+              child: AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 120),
+                child: Image.asset(
+                  value
+                      ? 'assets/menu/toggle_on.webp'
+                      : 'assets/menu/toggle_off.webp',
+                  key: ValueKey(value),
+                  excludeFromSemantics: true,
+                  width: width,
+                  height: 32.5,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class GamePreferences extends ConsumerWidget {
   const GamePreferences({super.key, this.inGame = false});
   final bool inGame;
@@ -323,21 +379,29 @@ class GamePreferences extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(settingsProvider);
     final settings = ref.read(settingsProvider.notifier);
+    Widget toggle({
+      required String label,
+      required bool value,
+      required ValueChanged<bool> onChanged,
+    }) => inGame
+        ? _PauseToggle(label: label, value: value, onChanged: onChanged)
+        : GameToggle(label: label, value: value, onChanged: onChanged);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (inGame) ...[
-          const GameThemePicker(),
-          const SizedBox(height: 12),
-          const TileStylePicker(),
-        ],
         if (inGame)
-          GameToggle(
+          toggle(
             label: 'Sound Effects',
             value: state.soundEnabled,
             onChanged: settings.setSoundEnabled,
           ),
-        GameToggle(
+        toggle(
+          label: 'Combo Voice',
+          value: state.comboVoiceEnabled,
+          onChanged: settings.setComboVoiceEnabled,
+        ),
+        toggle(
           label: 'Background Music',
           value: state.musicEnabled,
           onChanged: settings.setMusicEnabled,
@@ -353,26 +417,38 @@ class GamePreferences extends ConsumerWidget {
           inactiveColor: context.skin.track,
           onChanged: state.musicEnabled ? settings.setMusicVolume : null,
         ),
-        const Text('Haptic Feedback'),
-        Wrap(
-          spacing: 6,
+        Row(
           children: [
-            for (final level in HapticIntensity.values)
-              ChoiceChip(
-                label: Text(
-                  level.name[0].toUpperCase() + level.name.substring(1),
+            Flexible(
+              child: Text('Haptic Feedback', style: context.skin.caption),
+            ),
+            Expanded(
+              child: Semantics(
+                label: 'Haptic Feedback',
+                child: Slider(
+                  key: const Key('haptic-intensity'),
+                  value: state.hapticIntensity.index.toDouble(),
+                  max: (HapticIntensity.values.length - 1).toDouble(),
+                  divisions: HapticIntensity.values.length - 1,
+                  activeColor: context.skin.accent,
+                  inactiveColor: context.skin.track,
+                  semanticFormatterCallback: (value) =>
+                      _hapticLabel(HapticIntensity.values[value.round()]),
+                  onChanged: (value) => settings.setHapticIntensity(
+                    HapticIntensity.values[value.round()],
+                  ),
                 ),
-                labelStyle: context.skin.caption.copyWith(
-                  color: level == state.hapticIntensity
-                      ? Colors.white
-                      : context.skin.ink,
-                ),
-                backgroundColor: Colors.white,
-                selectedColor: context.skin.ink,
-                showCheckmark: false,
-                selected: state.hapticIntensity == level,
-                onSelected: (_) => settings.setHapticIntensity(level),
               ),
+            ),
+            // Reserve the widest label so the track stays still during a drag.
+            IndexedStack(
+              index: state.hapticIntensity.index,
+              alignment: Alignment.centerRight,
+              children: [
+                for (final level in HapticIntensity.values)
+                  Text(_hapticLabel(level), style: context.skin.caption),
+              ],
+            ),
           ],
         ),
         if (!inGame)
@@ -381,7 +457,7 @@ class GamePreferences extends ConsumerWidget {
             value: state.animatedOpeningEnabled,
             onChanged: settings.setAnimatedOpeningEnabled,
           ),
-        GameToggle(
+        toggle(
           label: 'Show Tile Names',
           value: state.showTileNames,
           onChanged: settings.setShowTileNames,

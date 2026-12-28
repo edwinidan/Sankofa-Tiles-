@@ -32,21 +32,41 @@ class GameIconButton extends StatelessWidget {
                 ? Opacity(
                     opacity: onPressed == null ? .45 : 1,
                     child: DecoratedBox(
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
+                            color: context.skin.border,
+                            offset: const Offset(0, 2),
+                          ),
+                          const BoxShadow(
                             color: Color(0x55462e74),
                             blurRadius: 4,
                             offset: Offset(0, 3),
                           ),
                         ],
                       ),
-                      child: ColorFiltered(
-                        colorFilter: context.skin.iconFilter,
-                        child: Image.asset(
-                          artwork!,
-                          excludeFromSemantics: true,
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: 42,
+                          // The home artwork includes a gold rim and a lower
+                          // bevel. Center the colored face inside the crop.
+                          child: ClipOval(
+                            child: Transform.translate(
+                              offset: const Offset(0, 1.45),
+                              child: Transform.scale(
+                                scale: 1.18,
+                                child: ColorFiltered(
+                                  colorFilter: context.skin.iconFilter,
+                                  child: Image.asset(
+                                    artwork!,
+                                    fit: BoxFit.fitWidth,
+                                    excludeFromSemantics: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

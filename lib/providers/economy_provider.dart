@@ -11,8 +11,9 @@ final economyServiceProvider = Provider<EconomyService>((ref) {
   return EconomyService(storage);
 });
 
-final economyProvider =
-    StateNotifierProvider<EconomyNotifier, EconomyState>((ref) {
+final economyProvider = StateNotifierProvider<EconomyNotifier, EconomyState>((
+  ref,
+) {
   final service = ref.watch(economyServiceProvider);
   return EconomyNotifier(service);
 });
@@ -36,14 +37,12 @@ class EconomyNotifier extends StateNotifier<EconomyState> {
       reason: reason,
       transactionId: transactionId,
     );
-    if (result) AnalyticsService.logWalletChanged(reason, amount);
     refresh();
     return result;
   }
 
   Future<bool> spendCowries(int amount, {required String reason}) async {
     final result = await _service.spendCowries(amount, reason: reason);
-    if (result) AnalyticsService.logWalletChanged(reason, -amount);
     refresh();
     return result;
   }
@@ -60,18 +59,12 @@ class EconomyNotifier extends StateNotifier<EconomyState> {
       reason: reason,
       transactionId: transactionId,
     );
-    if (result) {
-      AnalyticsService.logBoosterChanged(type.name, reason, count);
-    }
     refresh();
     return result;
   }
 
   Future<bool> spendBooster(BoosterType type) async {
     final result = await _service.spendBooster(type);
-    if (result) {
-      AnalyticsService.logBoosterChanged(type.name, 'spend', -1);
-    }
     refresh();
     return result;
   }

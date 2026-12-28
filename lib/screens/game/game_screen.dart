@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'widgets/combo_celebration.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../models/game_state.dart';
 import '../../models/game_launch_config.dart';
 import '../../core/economy/economy_models.dart';
+import '../../core/scoring/combo.dart';
 import '../../core/monetization/monetization_models.dart';
 import '../../core/utils/haptic_service.dart';
 import '../../core/utils/audio_service.dart';
@@ -16,13 +17,14 @@ import '../../providers/economy_provider.dart';
 import '../../providers/monetization_provider.dart';
 import '../../providers/progress_provider.dart';
 import '../../providers/settings_provider.dart';
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_text_styles.dart';
 import '../../core/theme/game_skin.dart';
 import '../../core/theme/game_menu_theme.dart';
 import '../../widgets/game_menu_components.dart';
+import '../../widgets/tile_back.dart';
 import '../settings/widgets/settings_controls.dart';
 import 'widgets/board_widget.dart';
+import 'widgets/tile_tray.dart';
+import 'widgets/tile_widget.dart' show TrayFlight;
 import 'widgets/game_control_dock.dart';
 import 'widgets/game_header.dart';
 import 'widgets/parchment_background.dart';
@@ -40,14 +42,172 @@ class GameScreen extends ConsumerStatefulWidget {
 
 class _GameScreenState extends ConsumerState<GameScreen>
     with WidgetsBindingObserver {
-  bool _showCombo = false;
+  Timer? _comboTimer, _praiseTimer, _voiceTimer, _legacyImpact;
+  String? _praise;
+  int _litStreak = 0;
+  bool _holdingExtra = false;
+  bool _finalImpact = false;
+  Timer? _voiceCooldown;
+  final _trayKey = GlobalKey();
+  final _flying = <TrayFlight>[];
+  final _strikes = <TrayFlight>[];
+  TrayFlight? _landed;
+  VoidCallback? _showTrayResult;
+  void _finishStrike(TrayFlight flight) {
+    setState(() => _strikes.remove(flight));
+    if (_strikes.isEmpty) {
+      _showTrayResult?.call();
+      _showTrayResult = null;
+    }
+  }
+
+  // Keep quick taps in order across a pending match.
+  Iterable<TrayFlight> get _visibleStrikes sync* {
+    for (final flight in _strikes) {
+      yield flight;
+      if (flight.matches && _flying.contains(flight)) {
+        break;
+      }
+    }
+  }
+
+  void _trayImpact(int streak, {required bool finalPair, bool clear = false}) {
+    final game = ref.read(gameProvider);
+    if (game.status != GameStatus.playing && game.status != GameStatus.won) {
+      return;
+    }
+    _audioService.playMatch(streak);
+    if (finalPair) {
+      _audioService.playWin();
+      _fireWinHaptic();
+    } else {
+      HapticService.sequence(
+        ref.read(settingsProvider).hapticIntensity,
+        streak % 5 == 0 ? [0, 65, 155] : [0, 55],
+      );
+    }
+    _celebrate(streak, finalPair: finalPair, clear: clear);
+  }
+
+  void _clearCelebration() {
+    _comboTimer?.cancel();
+    _praiseTimer?.cancel();
+    _voiceTimer?.cancel();
+    _legacyImpact?.cancel();
+    _displayedStreak = _milestone = 0;
+    _finalImpact = false;
+    _praise = null;
+  }
+
+  // Started by the collision itself. A queued tap must not announce its
+  // combo while the previous pair is still travelling to the tray.
+  void _celebrate(int streak, {required bool finalPair, bool clear = false}) {
+    final cheer = ComboCheer.forRun(streak, finalPair: finalPair);
+    _comboTimer?.cancel();
+    setState(() {
+      _litStreak = streak;
+      _displayedStreak = streak >= 2 ? streak : 0;
+      _finalImpact = finalPair;
+      if (cheer != null) _milestone = streak;
+      if (cheer != null || clear) {
+        _praise = cheer == null ? 'Perfect clear!' : '${cheer.title}!';
+      }
+    });
+    if (cheer != null || clear) {
+      _praiseTimer?.cancel();
+      _praiseTimer = Timer(const Duration(milliseconds: 1300), () {
+        if (mounted) setState(() => _praise = null);
+      });
+    }
+    if (cheer != null && _voiceCooldown == null) {
+      _voiceTimer?.cancel();
+      _voiceTimer = Timer(const Duration(milliseconds: 160), () {
+        if (!mounted || ref.read(gameProvider).status == GameStatus.paused) {
+          return;
+        }
+        _voiceCooldown = Timer(const Duration(milliseconds: 1850), () {
+          _voiceCooldown = null;
+        });
+        unawaited(_audioService.playCheer(cheer));
+      });
+    }
+    if (finalPair) return;
+    _comboTimer = Timer(ComboCelebration.duration, () {
+      if (!mounted) return;
+      setState(() {
+        _displayedStreak = 0;
+        _milestone = 0;
+      });
+    });
+  }
+
+  void _arrive(TrayFlight flight) {
+    if (!_flying.contains(flight)) return;
+    setState(() {
+      _flying.remove(flight);
+
+      if (_landed == flight) _landed = null;
+    });
+    if (flight.matches) {
+      final empty = flight.before.length == 1;
+      _trayImpact(
+        flight.streak,
+        finalPair: flight.finalPair,
+        clear: empty && _holdingExtra,
+      );
+      _holdingExtra = !empty;
+      if (ref.read(gameProvider).currentStreak == 0) _litStreak = 0;
+    } else {
+      if (flight.before.isNotEmpty) _holdingExtra = true;
+      _finishStrike(flight);
+    }
+  }
+
   int _displayedStreak = 0;
+  int _milestone = 0;
   late final Stopwatch _levelLoadStopwatch;
   late final AudioService _audioService;
   late final Timer _gameTimer;
   bool _reportedReadyFrame = false;
   bool _pausedForLifecycle = false;
   bool _showingModalOverGame = false;
+  bool _readingFaceDownTip = false;
+
+  Future<void> _introduceFaceDownTiles() async {
+    final game = ref.read(gameProvider);
+    if (widget.launchConfig.isDeveloperTest ||
+        !game.trayMode ||
+        !game.tiles.any((tile) => !tile.isMatched && tile.isCovered)) {
+      return;
+    }
+    final storage = ref.read(storageServiceProvider);
+    if (storage.faceDownTipSeen) return;
+    _readingFaceDownTip = true;
+    final style = ref.read(settingsProvider).tileStyle;
+    await showGamePanel<void>(
+      context: context,
+      title: 'Face-down tiles',
+      closeLabel: 'Close tip',
+      builder: (dialog) => Column(
+        children: [
+          TileBackWidget(style: style),
+          const SizedBox(height: 12),
+          const Text(
+            'Tap a free face-down tile to peek. Tap it again to collect it. '
+            'Tap another tile to hide the first one. Peeking costs no moves or tray slots.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          GamePrimaryButton(
+            label: 'Got it',
+            onPressed: () => Navigator.pop(dialog),
+          ),
+        ],
+      ),
+    );
+    _readingFaceDownTip = false;
+    await storage.markFaceDownTipSeen();
+  }
 
   Future<void> _leaveGame() async {
     if (!widget.launchConfig.isDeveloperTest) {
@@ -56,18 +216,28 @@ class _GameScreenState extends ConsumerState<GameScreen>
           .saveActiveGame(ref.read(gameProvider));
     }
     if (!mounted) return;
+    AnalyticsService.gameplay('level_suspended', ref.read(gameProvider), {
+      'reason': 'home',
+    });
     ref.read(gameProvider.notifier).leaveGame();
     context.go(widget.launchConfig.isDeveloperTest ? '/developer/levels' : '/');
   }
 
   void _restartLevel() {
+    _reportedReadyFrame = false;
+    _levelLoadStopwatch
+      ..reset()
+      ..start();
     ref
         .read(gameProvider.notifier)
         .startLevel(
           widget.levelId,
           DifficultyMode.relaxed,
+          source: 'restart',
+          replacing: ref.read(gameProvider),
           isDeveloperTest: widget.launchConfig.isDeveloperTest,
         );
+    unawaited(_introduceFaceDownTiles());
   }
 
   Future<void> _confirmQuit() async {
@@ -164,34 +334,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
   }
 
-  Future<void> _openGameSettings() async {
-    if (_showingModalOverGame) return;
-
+  void _openGameSettings() {
+    if (_showingModalOverGame ||
+        ref.read(gameProvider).status != GameStatus.playing) {
+      return;
+    }
     AnalyticsService.logSettingsOpened('game');
-    final wasPlaying = ref.read(gameProvider).status == GameStatus.playing;
-    setState(() => _showingModalOverGame = true);
-    if (wasPlaying) {
-      ref.read(gameProvider.notifier).pauseGame();
-    }
-
-    await showGamePanel<void>(
-      context: context,
-      title: 'Settings',
-      closeLabel: 'Close',
-      builder: (_) => const GamePreferences(inGame: true),
-    );
-
-    if (!context.mounted) return;
-    setState(() => _showingModalOverGame = false);
-    if (wasPlaying && ref.read(gameProvider).status == GameStatus.paused) {
-      ref.read(gameProvider.notifier).resumeGame();
-    }
-  }
-
-  void _fireComboHaptic(int streak) {
-    final count = streak.clamp(2, 5);
-    final delays = List.generate(count, (i) => 70 * i);
-    HapticService.sequence(ref.read(settingsProvider).hapticIntensity, delays);
+    ref.read(gameProvider.notifier).pauseGame();
   }
 
   void _fireWinHaptic() {
@@ -217,6 +366,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
   @override
   void dispose() {
+    _clearCelebration();
+    _voiceCooldown?.cancel();
     // Stop music whenever we leave the game screen — covers quit dialog,
     // back navigation, and the post-game result redirect.
     _audioService.stopBackgroundMusic();
@@ -235,6 +386,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
         unawaited(ref.read(storageServiceProvider).saveActiveGame(game));
       }
       if (game.status == GameStatus.playing) {
+        AnalyticsService.gameplay('level_suspended', game, {
+          'reason': 'background',
+        });
         _pausedForLifecycle = true;
         ref.read(gameProvider.notifier).pauseGame();
       }
@@ -252,32 +406,41 @@ class _GameScreenState extends ConsumerState<GameScreen>
     WidgetsBinding.instance.addObserver(this);
     _levelLoadStopwatch = Stopwatch()..start();
     _audioService = ref.read(audioServiceProvider);
-    _gameTimer = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => ref.read(gameProvider.notifier).tickSecond(),
-    );
+    _gameTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_readingFaceDownTip) ref.read(gameProvider.notifier).tickSecond();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint(
         '[LEVEL_LOAD] level=${widget.levelId} first game screen frame took '
         '${_levelLoadStopwatch.elapsedMilliseconds} ms',
       );
       final notifier = ref.read(gameProvider.notifier);
-      final saved = widget.launchConfig.resumeSavedGame
-          ? ref.read(storageServiceProvider).getActiveGame()
-          : null;
+      final saved = widget.launchConfig.isDeveloperTest
+          ? null
+          : ref.read(storageServiceProvider).getActiveGame();
       final restored =
+          widget.launchConfig.resumeSavedGame &&
           saved != null &&
           saved.levelId == widget.levelId &&
           notifier.restoreSavedGame(saved.toGameState());
       if (!restored) {
+        if (widget.launchConfig.resumeSavedGame &&
+            !widget.launchConfig.isDeveloperTest) {
+          AnalyticsService.logRestoreMiss(widget.levelId);
+        }
         notifier.startLevel(
           widget.levelId,
           widget.launchConfig.isDeveloperTest
               ? widget.launchConfig.difficulty
               : DifficultyMode.relaxed,
+          replacing: saved?.toGameState(),
+          source: widget.launchConfig.resumeSavedGame
+              ? 'resume_fallback'
+              : widget.launchConfig.entryPath,
           isDeveloperTest: widget.launchConfig.isDeveloperTest,
         );
       }
+      unawaited(_introduceFaceDownTiles());
     });
   }
 
@@ -288,7 +451,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (!_reportedReadyFrame && gameState.status == GameStatus.playing) {
       _reportedReadyFrame = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            gameState.attemptId != ref.read(gameProvider).attemptId) {
+          return;
+        }
         _levelLoadStopwatch.stop();
+        AnalyticsService.gameplay('board_ready', gameState, {
+          'elapsed_ms': _levelLoadStopwatch.elapsedMilliseconds,
+        });
         debugPrint(
           '[LEVEL_LOAD] level=${widget.levelId} first ready frame took '
           '${_levelLoadStopwatch.elapsedMilliseconds} ms',
@@ -297,7 +467,40 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
 
     ref.listen<GameState>(gameProvider, (prev, next) {
-      if (next.automaticRefreshes > (prev?.automaticRefreshes ?? 0)) {
+      if (prev != null &&
+          (prev.attemptId != next.attemptId ||
+              next.moves < prev.moves ||
+              next.shufflesUsed != prev.shufflesUsed ||
+              (next.currentStreak == 0 && prev.currentStreak > 0))) {
+        _clearCelebration();
+        _litStreak = next.currentStreak;
+        _holdingExtra = next.tray.length >= 2;
+      }
+      if (next.trayMode && prev != null) {
+        if (next.moves < prev.moves ||
+            next.moves == 0 ||
+            next.shufflesUsed != prev.shufflesUsed) {
+          _landed = null;
+          _showTrayResult = null;
+          _flying.clear();
+          _strikes.clear();
+        } else if (next.moves > prev.moves && _flying.isEmpty) {
+          // Reduced motion skips the flight and resolves on the tap.
+          if (next.tray.length < prev.tray.length) {
+            _trayImpact(
+              next.currentStreak,
+              finalPair: next.hasWon,
+              clear: next.tray.isEmpty && _holdingExtra,
+            );
+            _holdingExtra = next.tray.isNotEmpty;
+          } else if (next.tray.length >= 2) {
+            _holdingExtra = true;
+          }
+        }
+      }
+      if (next.attemptId == prev?.attemptId &&
+          next.automaticRefreshes > (prev?.automaticRefreshes ?? 0)) {
+        AnalyticsService.gameplay('board_refreshed', next);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -308,7 +511,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         );
       }
       if (!widget.launchConfig.isDeveloperTest) {
-        if (next.status == GameStatus.won) {
+        if (next.status == GameStatus.won || next.status == GameStatus.lost) {
           unawaited(ref.read(storageServiceProvider).clearActiveGame());
         } else if (prev == null || prev.secondsElapsed == next.secondsElapsed) {
           // Timer ticks update the header every second; gameplay actions and
@@ -322,17 +525,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
       if (prev?.status != next.status &&
           (next.status == GameStatus.won || next.status == GameStatus.lost)) {
         if (next.status == GameStatus.won) {
-          _fireWinHaptic();
+          if (!next.trayMode) _fireWinHaptic();
         } else {
           _fireLostHaptic();
         }
         final capturedNext = next;
-        final finishDelay = next.status == GameStatus.won &&
-                next.pendingMatchAnimations.isNotEmpty &&
-                !MediaQuery.disableAnimationsOf(context)
-            ? PendingMatchAnimation.lifetime
-            : const Duration(milliseconds: 600);
-        Future.delayed(finishDelay, () {
+        void showResult() {
           if (!mounted) return;
           // ignore: use_build_context_synchronously
           context.go(
@@ -342,28 +540,51 @@ class _GameScreenState extends ConsumerState<GameScreen>
               launchConfig: widget.launchConfig,
             ),
           );
-        });
+        }
+
+        if (next.trayMode &&
+            _strikes.isNotEmpty &&
+            next.status == GameStatus.won) {
+          _showTrayResult = showResult;
+        } else {
+          final animatedWin =
+              next.status == GameStatus.won &&
+              next.pendingMatchAnimations.isNotEmpty &&
+              !MediaQuery.disableAnimationsOf(context);
+          Future.delayed(
+            animatedWin
+                ? PendingMatchAnimation.lifetime
+                : const Duration(milliseconds: 600),
+            showResult,
+          );
+        }
       }
 
-      // Reward consecutive correct matches without requiring fast play.
-      if (next.currentStreak > (prev?.currentStreak ?? 0)) {
-        if (next.currentStreak >= 2) {
-          _fireComboHaptic(next.currentStreak);
-          setState(() {
-            _showCombo = true;
-            _displayedStreak = next.currentStreak;
-          });
-          Future.delayed(const Duration(milliseconds: 1800), () {
-            if (mounted) setState(() => _showCombo = false);
-          });
-        }
+      if (!next.trayMode &&
+          prev != null &&
+          next.currentStreak >= 2 &&
+          next.currentStreak == prev.currentStreak + 1 &&
+          next.moves == prev.moves + 1 &&
+          next.pendingMatchAnimations.isNotEmpty) {
+        _legacyImpact?.cancel();
+        _legacyImpact = Timer(PendingMatchAnimation.impact, () {
+          if (mounted && ref.read(gameProvider).status != GameStatus.paused) {
+            _celebrate(next.currentStreak, finalPair: next.hasWon);
+          }
+        });
       }
     });
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(_confirmQuit());
+        if (didPop) return;
+        if (gameState.status == GameStatus.paused &&
+            !gameState.recoveryNeeded) {
+          ref.read(gameProvider.notifier).resumeGame();
+        } else {
+          unawaited(_confirmQuit());
+        }
       },
       child: Scaffold(
         backgroundColor: context.skin.dark,
@@ -382,6 +603,18 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       isDeveloperTest: widget.launchConfig.isDeveloperTest,
                       onBack: _confirmQuit,
                       onSettings: _openGameSettings,
+                      tray: gameState.trayMode
+                          ? TileTray(
+                              _flying.isEmpty
+                                  ? gameState
+                                  : gameState.copyWith(
+                                      tray: _flying.first.before,
+                                    ),
+                              key: _trayKey,
+                              streak: _litStreak,
+                              landed: _landed,
+                            )
+                          : null,
                     ),
                     Expanded(
                       child: Padding(
@@ -400,28 +633,106 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     maintainState: true,
                                     maintainAnimation: true,
                                     maintainSize: true,
-                                    child: BoardWidget(
-                                      key: ValueKey(widget.levelId),
+                                    child: NotificationListener<TrayFlight>(
+                                      onNotification: (flight) {
+                                        setState(() {
+                                          _flying.add(flight);
+                                          _strikes.add(flight);
+                                        });
+                                        return true;
+                                      },
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          top: gameState.trayMode
+                                              ? (MediaQuery.sizeOf(
+                                                          context,
+                                                        ).height <
+                                                        670
+                                                    ? 24
+                                                    : 40)
+                                              : 0,
+                                        ),
+                                        child: BoardWidget(
+                                          key: ValueKey(widget.levelId),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            if (_showCombo)
-                              IgnorePointer(
-                                child: _ComboOverlay(
-                                  key: ValueKey(_displayedStreak),
-                                  streak: _displayedStreak,
                                 ),
                               ),
                           ],
                         ),
                       ),
                     ),
-                    const GameControlDock(),
+                    if (gameState.trayMode &&
+                        widget.launchConfig.isDeveloperTest)
+                      const TrayControls()
+                    else
+                      const GameControlDock(),
                   ],
                 ),
               ),
             ),
+            if (gameState.status == GameStatus.playing ||
+                gameState.status == GameStatus.won)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: StreakLight(
+                    streak: _litStreak,
+                    // The earned combo persists while the player thinks.
+                    // Only the short celebration should animate the edges.
+                    active: _displayedStreak > 0 || _finalImpact,
+                    finalPair: _finalImpact,
+                  ),
+                ),
+              ),
+            for (final flight in _visibleStrikes)
+              TrayStrike(
+                key: ObjectKey(flight),
+                flight: flight,
+                rack: _trayKey,
+                landed: flight == _landed || !_flying.contains(flight),
+                onLanding: () => setState(() => _landed = flight),
+                onArrival: () => _arrive(flight),
+                onFinished: () => _finishStrike(flight),
+              ),
+            if (gameState.status != GameStatus.paused &&
+                (_displayedStreak > 0 || _praise != null))
+              Positioned.fill(
+                top:
+                    MediaQuery.paddingOf(context).top +
+                    (gameState.trayMode
+                        ? (MediaQuery.sizeOf(context).height < 670 ? 66 : 61)
+                        : 69),
+                child: IgnorePointer(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (_displayedStreak > 0)
+                        ComboCelebration(
+                          key: ValueKey(_displayedStreak),
+                          streak: _displayedStreak,
+                        ),
+                      if (_praise != null)
+                        ComboPraise(
+                          key: ValueKey(_praise),
+                          text: _praise!,
+                          finalPair: _finalImpact,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_milestone > 0 &&
+                !MediaQuery.disableAnimationsOf(context) &&
+                gameState.status != GameStatus.paused)
+              IgnorePointer(
+                child: MilestoneGlow(
+                  key: ValueKey(_milestone),
+                  streak: _milestone,
+                  finalPair: _finalImpact,
+                ),
+              ),
             if (!_showingModalOverGame &&
                 (gameState.status == GameStatus.paused ||
                     gameState.status == GameStatus.loadFailed ||
@@ -464,7 +775,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   onRestart: _confirmRestart,
                   showHowToPlay: showHowToPlay,
                   onHowToPlay: _openTutorial,
-                  onQuit: _confirmQuit,
                 )
               else
                 _RecoveryOverlay(
@@ -490,6 +800,7 @@ class _RecoveryOverlay extends ConsumerStatefulWidget {
 }
 
 class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
+  bool _offerReported = false;
   bool _working = false;
 
   @override
@@ -498,6 +809,14 @@ class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
     final economy = ref.watch(economyProvider);
     final shuffleCount = economy.boosterCount(BoosterType.shuffle);
     final openPathCount = economy.boosterCount(BoosterType.openPath);
+    if (!_offerReported && shuffleCount == 0) {
+      _offerReported = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          AnalyticsService.offerShown(RewardedPlacement.freeRescueShuffle.name);
+        }
+      });
+    }
 
     return GameDialogFrame(
       title: 'No Available Matches',
@@ -606,26 +925,24 @@ class _PausedOverlay extends StatelessWidget {
   final VoidCallback onRestart;
   final bool showHowToPlay;
   final VoidCallback onHowToPlay;
-  final VoidCallback onQuit;
 
   const _PausedOverlay({
     required this.onResume,
     required this.onRestart,
     required this.showHowToPlay,
     required this.onHowToPlay,
-    required this.onQuit,
   });
 
   @override
   Widget build(BuildContext context) {
     return GameDialogFrame(
       title: 'Paused',
-      closeLabel: 'Resume game',
+      closeLabel: 'Close',
       onClose: onResume,
       child: Column(
         children: [
-          const QuickPreferences(),
-          const SizedBox(height: 18),
+          const GamePreferences(inGame: true),
+          const SizedBox(height: 10),
           GamePrimaryButton(
             label: 'Resume',
             icon: Icons.play_arrow_rounded,
@@ -647,84 +964,8 @@ class _PausedOverlay extends StatelessWidget {
               onPressed: onHowToPlay,
             ),
           ],
-          const SizedBox(height: 10),
-          GamePrimaryButton(
-            label: 'Exit to Home',
-            icon: Icons.home_rounded,
-            tone: GameTone.danger,
-            onPressed: onQuit,
-          ),
         ],
       ),
     );
-  }
-}
-
-class _ComboOverlay extends StatelessWidget {
-  final int streak;
-  const _ComboOverlay({super.key, required this.streak});
-
-  String get _label => '${streak}x Combo!';
-
-  int get _bonus => streak >= 5
-      ? 100
-      : streak == 4
-      ? 50
-      : streak == 3
-      ? 25
-      : 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final banner = Align(
-      alignment: Alignment.topCenter,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
-        decoration: BoxDecoration(
-          color: AppColors.panelFill.withValues(alpha: 0.96),
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: AppColors.archiveGoldDeep, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadowWarm.withValues(alpha: 0.20),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              _label,
-              style: AppTextStyles.archiveDisplayMedium.copyWith(
-                color: AppColors.archiveGoldDeep,
-                fontSize: 19,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              '+$_bonus bonus',
-              style: AppTextStyles.archiveDisplaySmall.copyWith(
-                color: AppColors.archiveInkLight,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (MediaQuery.disableAnimationsOf(context)) return banner;
-    return banner
-        .animate()
-        .scale(
-          begin: const Offset(.2, .2),
-          end: const Offset(1, 1),
-          duration: 280.ms,
-          curve: Curves.elasticOut,
-        )
-        .shake(hz: 4, duration: 220.ms)
-        .then(delay: 620.ms)
-        .fade(begin: 1, end: 0, duration: 480.ms);
   }
 }

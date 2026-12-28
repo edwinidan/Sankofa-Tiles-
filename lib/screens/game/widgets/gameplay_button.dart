@@ -4,7 +4,7 @@ import '../../../core/theme/game_skin.dart';
 import '../../../core/theme/game_menu_theme.dart';
 import '../../../widgets/game_menu_components.dart';
 
-/// The five raised controls on the play surface.
+/// A raised control on the play surface.
 class GameplayButton extends StatelessWidget {
   const GameplayButton({
     super.key,

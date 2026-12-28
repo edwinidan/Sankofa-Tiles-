@@ -1,4 +1,6 @@
 import 'dart:convert';
+import '../../models/age_response.dart';
+import '../../models/win_streak.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/level_data.dart';
@@ -21,6 +23,7 @@ class StorageService {
   static const _keyMusicVolume = 'music_volume';
   static const _keyOnboardingComplete = 'onboarding_complete';
   static const _keyTutorialComplete = 'tutorial_complete';
+  static const _keyFaceDownTipSeen = 'face_down_tip_seen';
   static const _keyEntryDiscoveryComplete = 'entry_discovery_complete';
   static const _keyAnimatedOpeningEnabled = 'animated_opening_enabled';
   static const _keyReturningSplashImmediateSkips =
@@ -54,10 +57,29 @@ class StorageService {
   static const _campaignProgressSchemaVersion = 4;
 
   late SharedPreferences _prefs;
+  static const _ageKey = 'age_survey_v1';
+  late bool existingInstall;
+  AgeResponse? get ageResponse => AgeResponse.values.asNameMap()[_prefs.getString(_ageKey)];
+  bool _restricted = false;
+  bool get restricted => _restricted;
+
+  Future<void> saveAgeResponse(AgeResponse response) async {
+    // Removing an answer must never re-enable tracking.
+    if (response == AgeResponse.under18) {
+      _restricted = true;
+      await _prefs.setBool('restricted_measurement', true);
+    }
+    await _prefs.setString(_ageKey, response.name);
+  }
 
   Future<void> init() async {
     try {
       _prefs = await SharedPreferences.getInstance();
+      _restricted = _prefs.getBool('restricted_measurement') ?? false;
+      existingInstall = _prefs.containsKey(_keyCampaignProgressSchemaVersion) ||
+          _prefs.containsKey(_keyTutorialComplete) ||
+          _prefs.containsKey(_keyOnboardingComplete) ||
+          _prefs.containsKey(_keyHighestCompletedLevel);
       await _migrateCampaignProgressIfNeeded();
       await _prefs.setInt(_keyInterstitialSessionCount, 0);
     } catch (error, stackTrace) {
@@ -131,6 +153,25 @@ class StorageService {
     );
   }
 
+  static const _winKey = 'campaign_win_streak_v1';
+
+  WinStreak get winStreak {
+    final encoded = _prefs.getString(_winKey);
+    if (encoded == null) return const WinStreak();
+    try {
+      return WinStreak.fromJson(jsonDecode(encoded) as Map<String, dynamic>);
+    } catch (_) {
+      return const WinStreak();
+    }
+  }
+
+  Future<void> saveWinStreak(WinStreak value) =>
+      _prefs.setString(_winKey, jsonEncode(value.toJson()));
+
+  bool get comboVoiceEnabled => _prefs.getBool('combo_voice') ?? true;
+  Future<void> setComboVoiceEnabled(bool value) =>
+      _prefs.setBool('combo_voice', value);
+
   // Level results
   Future<void> saveLevelResult(int levelId, int score, int stars) async {
     try {
@@ -189,7 +230,7 @@ class StorageService {
     if (snapshot == null) return null;
     return SavedGameSummary(
       levelId: snapshot.levelId,
-      remainingTiles: snapshot.tiles.where((tile) => !tile.isMatched).length,
+      remainingTiles: snapshot.tiles.where((tile) => !tile.isMatched).length + snapshot.tray.length,
     );
   }
 
@@ -275,6 +316,10 @@ class StorageService {
   bool isTutorialComplete() => _prefs.getBool(_keyTutorialComplete) ?? false;
   Future<void> setTutorialComplete() async =>
       _prefs.setBool(_keyTutorialComplete, true);
+
+  bool get faceDownTipSeen => _prefs.getBool(_keyFaceDownTipSeen) ?? false;
+  Future<void> markFaceDownTipSeen() =>
+      _prefs.setBool(_keyFaceDownTipSeen, true);
 
   /// Legacy onboarding, tutorial completion, or real progress all identify an
   /// existing player. This additive check prevents an update from replaying
@@ -498,6 +543,8 @@ class StorageService {
               k.startsWith(_prefixBestScore) ||
               k.startsWith(_prefixStars) ||
               k.startsWith(_prefixCompleted) ||
+              k == _winKey ||
+              k == _keyFaceDownTipSeen ||
               k == _keyHighestCompletedLevel)
           .toList();
       for (final k in keys) {

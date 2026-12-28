@@ -147,10 +147,12 @@ class GameCurrencyDisplay extends StatelessWidget {
     super.key,
     required this.amount,
     this.showLabel = true,
+    this.showGoldRim = true,
   });
 
   final int amount;
   final bool showLabel;
+  final bool showGoldRim;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -162,7 +164,9 @@ class GameCurrencyDisplay extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: context.skin.surface,
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: GameMenuTheme.lightGold, width: 1.8),
+          border: showGoldRim
+              ? Border.all(color: GameMenuTheme.lightGold, width: 1.8)
+              : null,
           boxShadow: [
             BoxShadow(color: context.skin.border, offset: const Offset(0, 2)),
             const BoxShadow(

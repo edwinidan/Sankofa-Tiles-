@@ -1,5 +1,7 @@
 # CONTEXT.md — Sankofa Tiles (AI Handoff)
 
+**For Firebase, GA4, BigQuery or reporting work, start with the [analytics handoff](docs/ANALYTICS_HANDOFF.md).** It records the live property settings, the free-plan decision, schema 2 and the remaining verification work as of 27 December 2026.
+
 ## Project Identity
 
 **Sankofa Tiles** is a Flutter mobile puzzle game — a Mahjong solitaire tile-matching game themed around Ghanaian Adinkra symbols. Players match pairs of identical tiles on a 3D-layered board following classic Mahjong "free tile" rules. The game targets Android and iOS (portrait only), with a chapter-based campaign, in-game economy (cowries currency + boosters), tile collection unlocks, AdMob ads, and IAP monetization.
@@ -70,7 +72,7 @@ lib/
 │   │   └── sankofa_game_theme.dart   # Primary visual theme: dark green/teal + parchment + gold
 │   └── utils/
 │       ├── storage_service.dart      # SharedPreferences wrapper — progress, settings, economy, monetization, ads state, migration
-│       ├── audio_service.dart        # 4 SFX players + music player, togglable, .ogg assets
+│       ├── audio_service.dart        # 4 SFX players + looping music player, WAV tile and UI effects
 │       ├── haptic_service.dart       # Static HapticService — intensity-gated (off/low/med/high)
 │       ├── board_solver.dart         # Mahjong free-tile logic, solvability checker, safe move detection
 │       ├── board_layout_geometry.dart    # Dynamic tile sizing and board projection
@@ -256,7 +258,13 @@ Tiles exist in one of three visibility states:
 
 Visibility transitions flow hidden → covered → revealed as upper layers are cleared.
 
-### Match Flow
+### Campaign matches
+
+Tapping a free tile sends it into the four-slot tray. A matching pair clears immediately in the game state. The visual combo, impact sound and haptics follow the collision. Reduced motion resolves them on the tap. Four different tiles fill the tray and end the attempt.
+
+Thinking time never costs a combo. A player can park one tile while working on a pair. The third unmatched tile resets the combo. Every fifth pair adds a burst and a spoken cheer if Combo Voice and Sound Effects are enabled. The last pair triggers the victory celebration.
+
+### Developer mode without the tray
 1. Tap free revealed tile → selected (lifts, brightens)
 2. Tap same tile → deselect
 3. Tap another free tile with same `def.id`:
@@ -264,11 +272,10 @@ Visibility transitions flow hidden → covered → revealed as upper layers are 
    - **Safe or only option** → matched (+100 pts, particle burst, streak tracked, collision animation)
 4. Tap different ID → mismatch shake, deselected after 600ms, streak reset
 
-### Scoring
-- 100 pts per match + streak bonus (3x→+50, 4x→+100, 5x+→+200)
-- Shuffle penalty: -50 (clamped at 0)
-- Star thresholds computed dynamically per level from complexity formula
-- `currentStreak` and `bestStreak` tracked separately
+### Scoring and win streaks
+- Each matched pair earns 100 points. The bonus per pair rises to 25, 50, 100, 150, 175 and 200 points at combos 3, 4, 5, 15, 25 and 35 respectively. See `lib/core/scoring/level_scoring.dart` for penalties and star rules.
+- `currentStreak` counts the active combo. `bestStreak` records the longest combo in the attempt.
+- `WinStreak` records one campaign win per local calendar day, the Monday–Sunday win history, the longest daily streak and the best combo across wins. Missing a day restarts the count on the next win. Developer tests and daily reward claims do not affect this record.
 
 ### Win/Lose/Stuck
 - **Win:** all tiles matched → star rating, economy rewards, tile collection unlocks, interstitial ad check
@@ -404,10 +411,10 @@ Custom transition types: `_fadePage` (180ms fade) and `_slideFadePage` (220ms sl
 ```
 assets/
 ├── audio/
-│   ├── background_music.mp3   # Ghanaian highlife loop
-│   ├── match.ogg / no_match.ogg
-│   ├── win.ogg / lose.ogg
-│   ├── tile_tap.ogg / hint.ogg / shuffle.ogg
+│   ├── background_music.mp3   # Quiet Courtyard instrumental loop
+│   ├── faces/                 # One tap per material and tile ID
+│   ├── match_1.wav … match_5.wav / star_1.wav … star_3.wav
+│   ├── open.wav / discover.wav / other WAV effects
 ├── tiles/
 │   ├── tile_back.svg          # Midnight Kente tile back
 │   ├── Tile V2 png/ / Tile V2 png.2/

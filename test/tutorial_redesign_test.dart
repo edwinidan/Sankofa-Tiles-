@@ -40,29 +40,24 @@ void main() {
     expect(c.cleared, isTrue);
   });
 
-  testWidgets('only the indicated tile rises and glows above the stack', (
+  testWidgets('only the guided tile lifts with the hand and no selection glow', (
     tester,
   ) async {
     await tester.pumpWidget(_tutorialApp(await _storage()));
     expect(find.byType(TileSelectionLight), findsNothing);
     await tester.pumpAndSettle();
-    for (final uid in ['top-a', 'top-b', 'bottom-a']) {
+    for (final uid in _guided) {
       final board = find.byType(TutorialBoard);
       final faces = tester.widgetList<TileWidget>(
         find.descendant(of: board, matching: find.byType(TileWidget)),
       );
       expect(faces.last.tile.uid, uid);
-      expect(find.byType(TileSelectionLight), findsOneWidget);
+      expect(faces.where((face) => face.isHinted).single.tile.uid, uid);
+      expect(find.byType(TileSelectionLight), findsNothing);
+      expect(find.byKey(const ValueKey('tile-selection-outline')), findsNothing);
       final tile = find.byKey(ValueKey(uid));
-      final outline = find.byKey(const ValueKey('tile-selection-outline'));
-      expect(outline, findsOneWidget);
-      expect(find.descendant(of: tile, matching: outline), findsOneWidget);
-      final decoration =
-          tester.widget<DecoratedBox>(outline).decoration as BoxDecoration;
-      expect(decoration.border!.top.color, const Color(0xff74ff48));
-      expect(decoration.border!.top.width, 3);
       expect(
-        find.descendant(of: tile, matching: find.byType(TileSelectionLight)),
+        find.descendant(of: tile, matching: find.byType(TutorialPointer)),
         findsOneWidget,
       );
       expect(
@@ -85,6 +80,30 @@ void main() {
       await tester.tap(tile);
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('the hand follows the repeating lift until a tap', (tester) async {
+    kRunningTests = false;
+    addTearDown(() => kRunningTests = true);
+    await tester.pumpWidget(_tutorialApp(await _storage()));
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    final hand = find.byType(TutorialPointer);
+    final start = tester.getRect(hand);
+    await tester.pump(const Duration(milliseconds: 350));
+    final peak = tester.getRect(hand);
+    expect(peak.center.dy, lessThan(start.center.dy));
+    expect(peak.width, greaterThan(start.width));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.getRect(hand).center.dy, greaterThan(peak.center.dy));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.getRect(hand).center.dy, closeTo(peak.center.dy, .1));
+    await tester.tapAt(tester.getCenter(hand));
+    await tester.pump();
+    expect(find.byType(TrayStrike), findsOneWidget);
+    expect(hand, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('top pair overlaps the lower row and flies into the tray', (
@@ -211,7 +230,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('top-b')),
-        matching: find.byType(TileSelectionLight),
+        matching: find.byType(TutorialPointer),
       ),
       findsOneWidget,
     );

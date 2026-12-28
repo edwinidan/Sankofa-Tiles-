@@ -1,3 +1,4 @@
+import '../../core/utils/analytics_service.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -400,6 +401,7 @@ class _BonusChestButton extends ConsumerStatefulWidget {
 }
 
 class _BonusChestButtonState extends ConsumerState<_BonusChestButton> {
+  bool _offerReported = false;
   bool _loading = false;
   bool _adUnavailable = false;
 
@@ -409,6 +411,14 @@ class _BonusChestButtonState extends ConsumerState<_BonusChestButton> {
         .watch(monetizationProvider)
         .rewardedAvailability[RewardedPlacement.bonusDailyChest];
     final canRequest = availability?.canRequest ?? true;
+    if (!_offerReported && canRequest) {
+      _offerReported = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          AnalyticsService.offerShown(RewardedPlacement.bonusDailyChest.name);
+        }
+      });
+    }
     final label = _loading
         ? 'Loading…'
         : _adUnavailable

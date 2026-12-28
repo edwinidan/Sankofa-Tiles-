@@ -111,7 +111,7 @@ void main() {
       _scopedApp(storage: storage, child: const PreLevelScreen(levelId: 1)),
     );
 
-    expect(find.text('Kokrobite to Ada Foah'), findsWidgets);
+    expect(find.text('Independence Arch'), findsWidgets);
     expect(find.text('PLAY'), findsOneWidget);
   });
 

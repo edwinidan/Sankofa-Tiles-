@@ -103,9 +103,10 @@ class GameState {
   };
 
   Set<String> get availableTileUids {
-    return BoardSolver.getFreeTiles(
-      tiles,
-    ).where((tile) => tile.isRevealed).map((tile) => tile.uid).toSet();
+    return BoardSolver.getFreeTiles(tiles)
+        .where((tile) => tile.isRevealed || (trayMode && tile.isCovered))
+        .map((tile) => tile.uid)
+        .toSet();
   }
 
   Set<String> get trayHintUids {

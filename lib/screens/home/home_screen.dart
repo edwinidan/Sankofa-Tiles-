@@ -28,6 +28,14 @@ class HomeScreen extends ConsumerWidget {
     final economy = ref.watch(economyProvider);
     final savedGame = ref.read(storageServiceProvider).getActiveGameSummary();
     final nextLevel = progress.nextUnfinishedLevelId;
+    if (TickerMode.valuesOf(context).enabled &&
+        AnalyticsService.startup.isRunning) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+          AnalyticsService.homeReady(economy.cowries, savedGame != null);
+        }
+      });
+    }
     final actionLevel = savedGame?.levelId ?? nextLevel;
 
     return Scaffold(
@@ -35,7 +43,9 @@ class HomeScreen extends ConsumerWidget {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          const ArchScene(),
+          LandmarkScene(
+            chapter: chapterForLevel(nextLevel ?? kImplementedFinalLevelId),
+          ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -56,6 +66,7 @@ class HomeScreen extends ConsumerWidget {
                                 child: GameCurrencyDisplay(
                                   amount: economy.cowries,
                                   showLabel: false,
+                                  showGoldRim: false,
                                 ),
                               ),
                             ),
@@ -143,10 +154,18 @@ class HomeScreen extends ConsumerWidget {
                                 if (!ref
                                     .read(storageServiceProvider)
                                     .hasCompletedEntryDiscovery()) {
+                                  AnalyticsService.logPlayPressed(
+                                    null,
+                                    path: 'tutorial',
+                                  );
                                   context.go('/tutorial');
                                   return;
                                 }
                                 if (savedGame != null) {
+                                  AnalyticsService.logPlayPressed(
+                                    savedGame.levelId,
+                                    path: "resume",
+                                  );
                                   context.push(
                                     '/game/${savedGame.levelId}',
                                     extra: GameLaunchConfig(
@@ -280,7 +299,7 @@ class _ChapterSummary extends ConsumerWidget {
                 Text(
                   progress.hasCompletedAllLevels
                       ? 'Current Journey Complete'
-                      : chapter.title,
+                      : chapter.destination,
                   style: context.skin.heading.copyWith(
                     color: GameMenuTheme.cream,
                     fontSize: 17,
@@ -412,9 +431,7 @@ class _ProgressDetails extends ConsumerWidget {
           const SizedBox(height: 10),
           TextButton(
             onPressed: onDebugReveal,
-            style: TextButton.styleFrom(
-              foregroundColor: context.skin.mutedInk,
-            ),
+            style: TextButton.styleFrom(foregroundColor: context.skin.mutedInk),
             child: const Text('TEST SYMBOL REVEAL'),
           ),
         ],

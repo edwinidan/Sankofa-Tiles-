@@ -10,9 +10,11 @@ import '../../core/utils/storage_service.dart';
 class EntryFlowDirector extends StatefulWidget {
   const EntryFlowDirector({
     super.key,
+    this.onReady,
     required this.storage,
     required this.child,
   });
+  final VoidCallback? onReady;
   final StorageService storage;
   final Widget child;
 
@@ -27,9 +29,18 @@ class _EntryFlowDirectorState extends State<EntryFlowDirector> {
   void initState() {
     super.initState();
     _showOverlay = widget.storage.isAnimatedOpeningEnabled();
+    if (!_showOverlay) _notifyReady();
   }
 
-  void _finish() => mounted ? setState(() => _showOverlay = false) : null;
+  void _notifyReady() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) widget.onReady?.call();
+  });
+
+  void _finish() {
+    if (!mounted) return;
+    setState(() => _showOverlay = false);
+    _notifyReady();
+  }
 
   @override
   Widget build(BuildContext context) => Stack(

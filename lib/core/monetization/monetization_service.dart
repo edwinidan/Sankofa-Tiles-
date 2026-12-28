@@ -250,6 +250,13 @@ class MonetizationService {
     String? claimKey,
     DateTime? now,
   }) {
+    if (_storage.restricted) {
+      return const RewardedAdAvailability(
+        canRequest: false,
+        label: 'Unavailable',
+        reason: 'ads_disabled',
+      );
+    }
     final dateKey = _dateKey(now ?? DateTime.now());
     return switch (placement) {
       RewardedPlacement.bonusDailyChest => _dailyAvailability(

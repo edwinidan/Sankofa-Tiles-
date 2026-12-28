@@ -25,6 +25,10 @@ class GameMenuEntrance extends StatelessWidget {
   }
 }
 
+class GameMenuTap extends Notification {
+  const GameMenuTap();
+}
+
 class GamePressable extends StatefulWidget {
   const GamePressable({super.key, required this.child, required this.onTap});
   final Widget child;
@@ -56,7 +60,13 @@ class _GamePressableState extends State<GamePressable> {
           splashFactory: NoSplash.splashFactory,
           highlightColor: Colors.transparent,
           hoverColor: Colors.transparent,
-          onTap: widget.onTap,
+          enableFeedback: false,
+          onTap: widget.onTap == null
+              ? null
+              : () {
+                  const GameMenuTap().dispatch(context);
+                  widget.onTap!();
+                },
           onHighlightChanged: (v) => setState(() => _down = v),
           onHover: (v) => setState(() => _hover = v),
           child: TweenAnimationBuilder<double>(

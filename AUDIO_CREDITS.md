@@ -1,5 +1,17 @@
 # Audio Credits
 
+## Current game audio
+
+- **Quiet Courtyard** is an original instrumental generated with OpenAI Sound for Adinkra Tiles. The game uses a 100.04-second crossfaded edit of the 108-second recording.
+- OpenAI Sound also generated the wood impacts, brass padlock and crystal chime. The unlock cues are trimmed and level-matched. The tile taps use seven impact textures, fifteen tunings and separate damping and resonance settings for wood, jade and ivory.
+- OpenAI Sound generated the three material-specific pair impacts and the milestone shimmer. The eleven spoken cheers are original VoiceCaster recordings generated with OpenAI Sound for this game.
+- The game also uses material from this workspace’s `audio_preview/` folder. The selection and deselection sounds supply resonance layers. The five streak, blocked, mismatch, hint, shuffle, win and loss previews supply the corresponding edited game cues. The star sounds use shorter edits of the first, third and fifth streak previews.
+- The original music and sound effects from other Mahjong games are not included.
+
+## Earlier sound effects
+
+The original OGG files remain in the project. The current audio service plays the new WAV effects.
+
 Downloaded: 2026-06-04
 
 ## Kenney UI Audio

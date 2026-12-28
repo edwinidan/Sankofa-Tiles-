@@ -39,14 +39,32 @@ const _wonUnlockLevel = GameState(
   shufflesUsed: 0,
 );
 
+class _RevealAudio extends AudioService {
+  _RevealAudio() : super(sound: false, music: false);
+
+  int accents = 0;
+  int clicks = 0;
+
+  @override
+  Future<void> playLockOpen() async {
+    clicks++;
+  }
+
+  @override
+  Future<void> playDiscovery() async {
+    accents++;
+  }
+}
+
 Widget _resultHarness(
   StorageService storage, {
   bool disableAnimations = false,
+  AudioService? audio,
 }) {
   return ProviderScope(
     overrides: [
       audioServiceProvider.overrideWithValue(
-        AudioService(sound: false, music: false),
+        audio ?? AudioService(sound: false, music: false),
       ),
       storageServiceProvider.overrideWithValue(storage),
     ],
@@ -195,8 +213,13 @@ void main() {
     expect(width(), closeTo(full, .1));
     await tester.pump(const Duration(milliseconds: 300));
     expect(width(), lessThan(full));
+    // The nearer side of the back should appear taller in perspective.
+    final near = (tester.getBottomLeft(back) - tester.getTopLeft(back)).distance;
+    final far = (tester.getBottomRight(back) - tester.getTopRight(back)).distance;
+    expect(near, greaterThan(far * 1.1));
     await tester.pump(const Duration(milliseconds: 150));
     // At 1900 ms the face is edge-on. Only the wood thickness remains.
+    expect(find.byKey(const ValueKey('unlock-face-plane')), findsNothing);
     final edge = find.byKey(const ValueKey('unlock-wood-edge'));
     expect(tester.getSize(edge).width / restingWidth, closeTo(.18, .01));
     expect(tester.getSize(body).width, closeTo(tester.getSize(edge).width, 1));
@@ -206,11 +229,39 @@ void main() {
     await _dismissUnlockReveals(tester);
   });
 
+  testWidgets('the reveal accent plays once when the tile lands', (tester) async {
+    final storage = await _storage({'tile_style': 'jade'});
+    final audio = _RevealAudio();
+    await tester.pumpWidget(_resultHarness(storage, audio: audio));
+    await _pumpUntilRevealAppears(tester);
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(audio.clicks, 0);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(audio.clicks, 1);
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(audio.accents, 0);
+    expect(
+      find.image(const AssetImage('assets/tiles/royal_jade/nea_onnim.png')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(audio.clicks, 1);
+    expect(audio.accents, 1);
+    final body = find.byKey(const ValueKey('unlock-tile-body'));
+    final landing = tester.getCenter(body).dy;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.getCenter(body).dy, lessThan(landing - 3));
+    await tester.pump(const Duration(seconds: 1));
+    expect(audio.accents, 1);
+    await _dismissUnlockReveals(tester);
+  });
+
   testWidgets('tapping an active reveal completes it before continuing',
       (tester) async {
-    final storage = await _storage({});
+    final storage = await _storage({'tile_style': 'ivory'});
+    final audio = _RevealAudio();
 
-    await tester.pumpWidget(_resultHarness(storage));
+    await tester.pumpWidget(_resultHarness(storage, audio: audio));
     await _pumpUntilRevealAppears(tester);
 
     var actionGate = tester.widget<IgnorePointer>(
@@ -220,7 +271,15 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('artifact-tile-reveal')));
     await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 230));
+    expect(audio.clicks, 0);
+    expect(audio.accents, 1);
+    expect(
+      find.image(const AssetImage('assets/tiles/classic_ivory/nea_onnim.png')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+    expect(audio.accents, 1);
 
     actionGate = tester.widget<IgnorePointer>(
       find.byKey(const ValueKey('unlock-reveal-action-gate')),

@@ -16,6 +16,7 @@ import '../../core/theme/sankofa_game_theme.dart';
 import '../../core/utils/board_layout_geometry.dart';
 import '../../core/utils/board_solver.dart';
 import '../../models/game_launch_config.dart';
+import '../../providers/game_provider.dart';
 import '../../models/tile_model.dart';
 import '../../providers/progress_provider.dart';
 import '../../widgets/kente_button.dart';
@@ -53,6 +54,21 @@ class DeveloperLevelTesterScreen extends ConsumerWidget {
         body: SankofaBackground(
           child: CustomScrollView(
             slivers: [
+              SliverToBoxAdapter(
+                child: SwitchListTile(
+                  title: const Text(
+                    'Four-slot tray',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  subtitle: const Text(
+                    'Experimental • Match pairs before all four slots fill.',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  value: ref.watch(developerTrayProvider),
+                  onChanged: (value) =>
+                      ref.read(developerTrayProvider.notifier).state = value,
+                ),
+              ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 sliver: SliverToBoxAdapter(
@@ -96,8 +112,8 @@ class DeveloperLevelTesterScreen extends ConsumerWidget {
                     final columns = width >= 900
                         ? 4
                         : width >= 620
-                            ? 3
-                            : 2;
+                        ? 3
+                        : 2;
                     return SliverGrid.builder(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
@@ -108,10 +124,12 @@ class DeveloperLevelTesterScreen extends ConsumerWidget {
                       itemCount: kLevels.length,
                       itemBuilder: (context, index) {
                         final level = kLevels[index];
-                        final geometry =
-                            BoardLayoutGeometry.fromPositions(level.layout);
-                        final fitsAllViewports =
-                            kRequiredBoardViewports.every((viewport) {
+                        final geometry = BoardLayoutGeometry.fromPositions(
+                          level.layout,
+                        );
+                        final fitsAllViewports = kRequiredBoardViewports.every((
+                          viewport,
+                        ) {
                           return geometry
                               .fit(
                                 availableWidth: viewport.width,
@@ -119,7 +137,8 @@ class DeveloperLevelTesterScreen extends ConsumerWidget {
                               )
                               .fitsSafely;
                         });
-                        final valid = level.tileCount.isEven &&
+                        final valid =
+                            level.tileCount.isEven &&
                             level.layout.length == level.tileCount &&
                             level.symbolCopyCounts.fold<int>(
                                   0,
@@ -267,8 +286,8 @@ class DeveloperLevelTesterScreen extends ConsumerWidget {
                     final columns = width >= 900
                         ? 4
                         : width >= 620
-                            ? 3
-                            : 2;
+                        ? 3
+                        : 2;
                     return SliverGrid.builder(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
@@ -352,15 +371,17 @@ class _FutureCandidateCard extends StatelessWidget {
             value: '${stats.tileCount} / ${stats.pairCount}',
           ),
           _InfoLine(
-              label: 'Layers / free',
-              value: '3 / ${stats.startingFreeTileCount}'),
+            label: 'Layers / free',
+            value: '3 / ${stats.startingFreeTileCount}',
+          ),
           _InfoLine(
             label: 'Min legal / safe',
             value: '$minimumPairs / $minimumPairs (100 seeds)',
           ),
           _InfoLine(
             label: 'Portrait W / H',
-            value: '${(fit.boardWidth / 374 * 100).toStringAsFixed(1)}% / '
+            value:
+                '${(fit.boardWidth / 374 * 100).toStringAsFixed(1)}% / '
                 '${(fit.boardHeight / 804 * 100).toStringAsFixed(1)}%',
           ),
           _InfoLine(
@@ -369,10 +390,7 @@ class _FutureCandidateCard extends StatelessWidget {
           ),
           const _InfoLine(label: 'Structure', value: 'valid'),
           const _InfoLine(label: 'Solvability', value: '100/100'),
-          const _InfoLine(
-            label: 'Similarity',
-            value: 'gates passed',
-          ),
+          const _InfoLine(label: 'Similarity', value: 'gates passed'),
           _InfoLine(
             label: 'Milestone',
             value: rewards.isEmpty ? 'none' : rewards.join(' + '),
@@ -448,8 +466,8 @@ class _ExpansionCandidateCard extends StatelessWidget {
             value: finale
                 ? 'chapter finale'
                 : candidate.isBreather
-                    ? 'breather'
-                    : 'frontier',
+                ? 'breather'
+                : 'frontier',
           ),
           const Spacer(),
           Text(
@@ -512,8 +530,8 @@ class _RoadmapCandidateCard extends StatelessWidget {
             value: finale
                 ? '5 legal / 5 safe'
                 : candidate.level == 241
-                    ? '4 legal / 4 safe'
-                    : '3 legal / 3 safe',
+                ? '4 legal / 4 safe'
+                : '3 legal / 3 safe',
           ),
           _InfoLine(
             label: 'Role',
@@ -579,21 +597,27 @@ class _BatchBCandidateCard extends StatelessWidget {
           _InfoLine(label: 'Family', value: candidate.family),
           _InfoLine(label: 'Variant', value: candidate.variant),
           _InfoLine(
-              label: 'Tiles / pairs',
-              value: '${stats.tileCount} / ${stats.pairCount}'),
+            label: 'Tiles / pairs',
+            value: '${stats.tileCount} / ${stats.pairCount}',
+          ),
           _InfoLine(label: 'Layers', value: '${stats.layerCount}'),
           _InfoLine(
-              label: 'Free start', value: '${stats.startingFreeTileCount}'),
+            label: 'Free start',
+            value: '${stats.startingFreeTileCount}',
+          ),
           _InfoLine(
             label: 'Min legal / safe',
-            value: '${candidate.minimumLegalOpeningPairs} / '
+            value:
+                '${candidate.minimumLegalOpeningPairs} / '
                 '${candidate.minimumSafeOpeningPairs} (100 seeds)',
           ),
           const _InfoLine(label: 'Half-grid', value: 'yes'),
           const _InfoLine(label: 'Structure', value: 'valid'),
           const _InfoLine(label: 'Solvability', value: '100/100'),
           _InfoLine(
-              label: 'Milestone', value: reward.isEmpty ? 'none' : reward),
+            label: 'Milestone',
+            value: reward.isEmpty ? 'none' : reward,
+          ),
           const Spacer(),
           Text(
             'Developer preview only · not assigned',
@@ -662,10 +686,7 @@ class _DeveloperLevelCard extends StatelessWidget {
               const SizedBox(height: 8),
               _InfoLine(label: 'Layout', value: level.layoutName),
               _InfoLine(label: 'Tiles', value: '${level.tileCount}'),
-              _InfoLine(
-                label: 'Difficulty',
-                value: level.difficultyCategory,
-              ),
+              _InfoLine(label: 'Difficulty', value: level.difficultyCategory),
               const Spacer(),
               Text(
                 valid
@@ -716,10 +737,7 @@ class _LayoutPreviewCard extends StatelessWidget {
     final geometry = BoardLayoutGeometry.fromPositions(layout.positions);
     final fitsAllViewports = kRequiredBoardViewports.every((viewport) {
       return geometry
-          .fit(
-            availableWidth: viewport.width,
-            availableHeight: viewport.height,
-          )
+          .fit(availableWidth: viewport.width, availableHeight: viewport.height)
           .fitsSafely;
     });
 
@@ -728,10 +746,12 @@ class _LayoutPreviewCard extends StatelessWidget {
     bool hasFloatingTiles = false;
     int unsupportedCount = 0;
     for (final pos in layout.positions.where((p) => p.layer > 0)) {
-      final hasSupport = layout.positions.any((other) =>
-          other.layer == pos.layer - 1 &&
-          _axisOverlaps(pos.row, other.row) &&
-          _axisOverlaps(pos.col, other.col));
+      final hasSupport = layout.positions.any(
+        (other) =>
+            other.layer == pos.layer - 1 &&
+            _axisOverlaps(pos.row, other.row) &&
+            _axisOverlaps(pos.col, other.col),
+      );
       if (!hasSupport) {
         hasFloatingTiles = true;
         unsupportedCount++;
@@ -754,7 +774,8 @@ class _LayoutPreviewCard extends StatelessWidget {
       (p) => p.row.isOdd || p.col.isOdd,
     );
 
-    final allValid = stats.tileCount.isEven &&
+    final allValid =
+        stats.tileCount.isEven &&
         !hasFloatingTiles &&
         freeCount >= 2 &&
         fitsAllViewports;
@@ -786,8 +807,9 @@ class _LayoutPreviewCard extends StatelessWidget {
           _InfoLine(label: 'Pairs', value: '${stats.pairCount}'),
           _InfoLine(label: 'Layers', value: '${stats.layerCount}'),
           _InfoLine(
-              label: 'Bounds',
-              value: '${stats.boardWidth}x${stats.boardHeight}'),
+            label: 'Bounds',
+            value: '${stats.boardWidth}x${stats.boardHeight}',
+          ),
           _InfoLine(label: 'Free start', value: '$freeCount'),
           if (hasOddCoords) const _InfoLine(label: 'Half-tile', value: 'yes'),
           if (hasFloatingTiles)

@@ -143,10 +143,9 @@ class ConsentService {
 
   ConsentRequestParameters _requestParameters() {
     if (!kDebugMode) {
-      return ConsentRequestParameters(tagForUnderAgeOfConsent: false);
+      return ConsentRequestParameters();
     }
     return ConsentRequestParameters(
-      tagForUnderAgeOfConsent: false,
       consentDebugSettings: ConsentDebugSettings(
         debugGeography: DebugGeography.debugGeographyEea,
       ),

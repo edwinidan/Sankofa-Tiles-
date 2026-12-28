@@ -14,6 +14,7 @@ const double kCompactGameplayHeaderHeight = 72;
 
 class GameHeader extends ConsumerWidget {
   final int levelId;
+  final Widget? tray;
   final bool isDeveloperTest;
   final VoidCallback onBack;
   final VoidCallback onSettings;
@@ -21,6 +22,7 @@ class GameHeader extends ConsumerWidget {
   const GameHeader({
     super.key,
     required this.levelId,
+    this.tray,
     required this.isDeveloperTest,
     required this.onBack,
     required this.onSettings,
@@ -29,6 +31,47 @@ class GameHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final gameState = ref.watch(gameProvider);
+    if (tray != null) {
+      return SizedBox(
+        key: const Key('compact-gameplay-header'),
+        width: double.infinity,
+        height: 115,
+        child: Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            Positioned(
+              top: 12,
+              left: 8,
+              child: _TrayButton('Back', Icons.chevron_left_rounded, onBack),
+            ),
+            Positioned(
+              top: 12,
+              right: 8,
+              child: _TrayButton(
+                'Settings',
+                Icons.settings_rounded,
+                onSettings,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 58),
+              child: SizedBox(
+                height: 42,
+                child: _AnimatedScore(score: gameState.score, prominent: true),
+              ),
+            ),
+            Positioned(
+              top: 39,
+              left: 0,
+              right: 0,
+              height: 72,
+              child: FittedBox(fit: BoxFit.scaleDown, child: tray),
+            ),
+          ],
+        ),
+      );
+    }
+
     final levelPairs = getLevelById(levelId)?.pairCount ?? 0;
     final hasCurrentBoard =
         gameState.levelId == levelId && gameState.tiles.isNotEmpty;
@@ -67,7 +110,7 @@ class GameHeader extends ConsumerWidget {
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 3, 6, 6),
+          padding: const EdgeInsets.fromLTRB(6, 1, 6, 3),
           child: Column(
             children: [
               Expanded(
@@ -82,6 +125,7 @@ class GameHeader extends ConsumerWidget {
                       child: Row(
                         children: [
                           Expanded(
+                            flex: 2,
                             child: _HeaderStat(
                               label: 'Level',
                               value: levelId.toString(),
@@ -90,13 +134,12 @@ class GameHeader extends ConsumerWidget {
                           ),
                           const _StatDivider(),
                           Expanded(
-                            child: _HeaderStat(
-                              label: 'Score',
-                              value: gameState.score.toString(),
-                            ),
+                            flex: 3,
+                            child: _AnimatedScore(score: gameState.score),
                           ),
                           const _StatDivider(),
                           Expanded(
+                            flex: 2,
                             child: _HeaderStat(
                               label: 'Time',
                               value: formatClock(gameState.secondsElapsed),
@@ -109,6 +152,10 @@ class GameHeader extends ConsumerWidget {
                   ],
                 ),
               ),
+              _MultiplierMeter(
+                streak: hasCurrentBoard ? gameState.currentStreak : 0,
+              ),
+              const SizedBox(height: 2),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 42),
                 child: _MatchProgressBar(value: progress),
@@ -119,6 +166,57 @@ class GameHeader extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _TrayButton extends StatelessWidget {
+  const _TrayButton(this.label, this.icon, this.onTap);
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: label,
+    onPressed: onTap,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+    icon: Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          center: const Alignment(-.2, -.75),
+          radius: .95,
+          colors: [
+            context.skin.disc[0],
+            context.skin.disc[1],
+            context.skin.disc[2],
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(color: context.skin.disc[3], offset: const Offset(0, 3)),
+          const BoxShadow(
+            color: Colors.black38,
+            blurRadius: 5,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Icon(
+        icon,
+        size: icon == Icons.chevron_left_rounded ? 34 : 24,
+        color: const Color(0xfffff4be),
+        shadows: [
+          Shadow(
+            color: context.skin.ink,
+            blurRadius: 3,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _GlassSettingsButton extends StatelessWidget {
@@ -281,7 +379,7 @@ class _MatchProgressBar extends StatelessWidget {
       value: '${(value * 100).round()} percent',
       child: SizedBox(
         key: const Key('gameplay-progress-bar'),
-        height: 5,
+        height: 3,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(3),
           child: LinearProgressIndicator(
@@ -320,6 +418,159 @@ class _HeaderIconButton extends StatelessWidget {
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
         splashRadius: 21,
+      ),
+    );
+  }
+}
+
+class _AnimatedScore extends StatelessWidget {
+  const _AnimatedScore({required this.score, this.prominent = false});
+  final bool prominent;
+  final int score;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: 'Score $score',
+      excludeSemantics: true,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!prominent)
+              const Text(
+                'SCORE',
+                style: TextStyle(
+                  fontSize: 9,
+                  letterSpacing: 1.4,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xffffefb2),
+                ),
+              ),
+            TweenAnimationBuilder<double>(
+              duration: reduced
+                  ? Duration.zero
+                  : const Duration(milliseconds: 430),
+              tween: Tween(end: score.toDouble()),
+              builder: (context, value, child) {
+                final active = value < score && !reduced;
+                return Transform.scale(
+                  scale: active ? 1.09 : 1,
+                  child: Text(
+                    '${value.round()}',
+                    style: TextStyle(
+                      height: 1.08,
+                      fontSize: prominent ? 34 : 26,
+                      fontWeight: FontWeight.w900,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: active ? Colors.white : const Color(0xffffdf59),
+                      shadows: [
+                        if (prominent) ...const [
+                          Shadow(
+                            color: Color(0xff743100),
+                            offset: Offset(0, 2),
+                          ),
+                          Shadow(color: Color(0xaaffb400), blurRadius: 16),
+                        ],
+                        const Shadow(
+                          color: Colors.black87,
+                          offset: Offset(0, 2),
+                          blurRadius: 2,
+                        ),
+                        Shadow(
+                          color: active
+                              ? const Color(0xffffb000)
+                              : const Color(0x70ff9a00),
+                          blurRadius: active ? 12 : 6,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _multiplierText(double rate) =>
+    '${rate.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '')}×';
+
+class _MultiplierMeter extends StatelessWidget {
+  const _MultiplierMeter({required this.streak});
+  final int streak;
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = (pairScore + comboBonusForStreak(streak)) / pairScore;
+    final label = _multiplierText(rate);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return SizedBox(
+      height: 15,
+      child: Semantics(
+        label: 'Match multiplier $label, $streak consecutive pairs',
+        excludeSemantics: true,
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.bolt_rounded,
+                  color: Color(0xffffde55),
+                  size: 15,
+                ),
+                for (int i = 0; i < 5; i++)
+                  AnimatedContainer(
+                    duration: reduced
+                        ? Duration.zero
+                        : const Duration(milliseconds: 240),
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    width: 19,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(3),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: i >= streak
+                            ? const [Color(0x42000000), Color(0x44ffffff)]
+                            : streak >= 5
+                            ? const [Color(0xffe6ffad), Color(0xff3fe2a4)]
+                            : const [Color(0xfffffaa1), Color(0xffffac0d)],
+                      ),
+                      boxShadow: i < streak
+                          ? const [
+                              BoxShadow(
+                                color: Color(0x60ffcb49),
+                                blurRadius: 4,
+                              ),
+                            ]
+                          : const [],
+                    ),
+                  ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1,
+                    fontWeight: FontWeight.w900,
+                    color: streak >= 5
+                        ? const Color(0xff85ffcf)
+                        : const Color(0xffffe477),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

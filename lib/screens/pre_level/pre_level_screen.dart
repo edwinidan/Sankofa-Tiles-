@@ -114,7 +114,7 @@ class _PreLevelScreenState extends ConsumerState<PreLevelScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      chapter.title,
+                      chapter.destination,
                       style: AppTextStyles.archiveBodyMedium.copyWith(
                         color: SankofaGameTheme.mutedGold,
                       ),

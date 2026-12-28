@@ -16,14 +16,14 @@ final monetizationServiceProvider = Provider<MonetizationService>((ref) {
 
 final monetizationProvider =
     StateNotifierProvider<MonetizationNotifier, MonetizationState>((ref) {
-  final service = ref.watch(monetizationServiceProvider);
-  final adMobService = ref.watch(adMobServiceProvider);
-  return MonetizationNotifier(service, adMobService, ref);
-});
+      final service = ref.watch(monetizationServiceProvider);
+      final adMobService = ref.watch(adMobServiceProvider);
+      return MonetizationNotifier(service, adMobService, ref);
+    });
 
 class MonetizationNotifier extends StateNotifier<MonetizationState> {
   MonetizationNotifier(this._service, this._adMobService, this._ref)
-      : super(_service.loadState());
+    : super(_service.loadState());
 
   final MonetizationService _service;
   final AdMobService _adMobService;
@@ -32,28 +32,31 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
 
   void refresh() {
     state = _service.loadState().copyWith(
-          purchaseStatus: state.purchaseStatus,
-          activeProductId: state.activeProductId,
-          lastMessage: state.lastMessage,
-        );
+      purchaseStatus: state.purchaseStatus,
+      activeProductId: state.activeProductId,
+      lastMessage: state.lastMessage,
+    );
   }
 
   void viewShopSection(ShopSection section) {
     AnalyticsService.logShopViewed(section.name);
-  }
-
-  void viewProduct(String productId) {
-    AnalyticsService.logProductViewed(productId);
+    if (section == ShopSection.featured &&
+        (state
+                .rewardedAvailability[RewardedPlacement.smallShopReward]
+                ?.canRequest ??
+            true)) {
+      AnalyticsService.offerShown(RewardedPlacement.smallShopReward.name);
+    }
+    for (final product in state.products.where((p) => p.section == section)) {
+      AnalyticsService.logProductViewed(product.id);
+    }
   }
 
   RewardedAdAvailability rewardedAdAvailability(
     RewardedPlacement placement, {
     String? claimKey,
   }) {
-    return _service.rewardedAdAvailability(
-      placement,
-      claimKey: claimKey,
-    );
+    return _service.rewardedAdAvailability(placement, claimKey: claimKey);
   }
 
   Future<PurchaseResult> purchaseProduct(
@@ -74,8 +77,9 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
     );
     if (result.status == PurchaseStatus.success) {
       AnalyticsService.logPurchaseSuccess(productId);
-      if (result.reward.entitlementIds
-          .contains(MonetizationEntitlements.removeAds)) {
+      if (result.reward.entitlementIds.contains(
+        MonetizationEntitlements.removeAds,
+      )) {
         AnalyticsService.logRemoveAdsEntitlement(true, 'purchase');
       }
     } else if (result.status == PurchaseStatus.cancelled) {
@@ -85,10 +89,10 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
     }
     _ref.read(economyProvider.notifier).refresh();
     state = _service.loadState().copyWith(
-          purchaseStatus: result.status,
-          activeProductId: productId,
-          lastMessage: result.message,
-        );
+      purchaseStatus: result.status,
+      activeProductId: productId,
+      lastMessage: result.message,
+    );
     return result;
   }
 
@@ -110,10 +114,10 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
       );
     }
     state = _service.loadState().copyWith(
-          purchaseStatus: result.status,
-          lastMessage: result.message,
-          clearActiveProductId: true,
-        );
+      purchaseStatus: result.status,
+      lastMessage: result.message,
+      clearActiveProductId: true,
+    );
     return result;
   }
 
@@ -145,10 +149,10 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
     if (!availability.canRequest) {
       _logRewardedLimit(placement, availability.reason);
       state = _service.loadState().copyWith(
-            purchaseStatus: PurchaseStatus.unavailable,
-            lastMessage: _blockedRewardMessage(placement, availability.reason),
-            clearActiveProductId: true,
-          );
+        purchaseStatus: PurchaseStatus.unavailable,
+        lastMessage: _blockedRewardMessage(placement, availability.reason),
+        clearActiveProductId: true,
+      );
       return RewardedAdResult(
         status: PurchaseStatus.unavailable,
         message: _blockedRewardMessage(placement, availability.reason),
@@ -160,24 +164,30 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
       purchaseStatus: PurchaseStatus.loading,
       lastMessage: 'Loading ${placement.label} ad...',
     );
-    AnalyticsService.logRewardedAdRequested(placement.name);
+    final id = AnalyticsService.newId();
+    AnalyticsService.adEvent('rewarded_ad_requested', placement.name, id);
     try {
-      final adCompleted = await _adMobService.showRewardedAd(placement);
+      final adCompleted = await _adMobService.showRewardedAd(
+        placement,
+        requestId: id,
+      );
       final result = await _service.completeRewardedAd(
         placement: placement,
-        callbackId:
-            'rewarded:${placement.name}:${DateTime.now().microsecondsSinceEpoch}',
+        callbackId: 'rewarded:${placement.name}:$id',
         claimKey: claimKey,
         baseCowries: baseCowries,
         completed: completed && adCompleted,
       );
       if (result.status == PurchaseStatus.success) {
-        AnalyticsService.logRewardedAdCompleted(placement.name);
+        AnalyticsService.adEvent('rewarded_ad_completed', placement.name, id);
+        AnalyticsService.adEvent('reward_granted', placement.name, id);
         _logRewardedSuccess(placement);
       } else {
-        AnalyticsService.logRewardedAdFailed(
+        AnalyticsService.adEvent(
+          'rewarded_ad_failed',
           placement.name,
-          result.status.name,
+          id,
+          reason: result.status.name,
         );
         if (result.status == PurchaseStatus.unavailable) {
           _logRewardedLimit(
@@ -190,11 +200,19 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
       }
       _ref.read(economyProvider.notifier).refresh();
       state = _service.loadState().copyWith(
-            purchaseStatus: result.status,
-            lastMessage: result.message,
-            clearActiveProductId: true,
-          );
+        purchaseStatus: result.status,
+        lastMessage: result.message,
+        clearActiveProductId: true,
+      );
       return result;
+    } catch (_) {
+      AnalyticsService.adEvent(
+        'rewarded_ad_failed',
+        placement.name,
+        id,
+        reason: 'exception',
+      );
+      rethrow;
     } finally {
       _rewardedRequestsInProgress.remove(placement);
     }
@@ -202,8 +220,9 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
 
   void _logRewardedSuccess(RewardedPlacement placement) {
     if (placement == RewardedPlacement.smallShopReward) {
-      final availability =
-          _service.rewardedAdAvailability(RewardedPlacement.smallShopReward);
+      final availability = _service.rewardedAdAvailability(
+        RewardedPlacement.smallShopReward,
+      );
       final limit = availability.limit ?? 0;
       final remaining = availability.remaining ?? 0;
       AnalyticsService.logShopGiftClaimCount(limit - remaining, limit);
@@ -220,8 +239,9 @@ class MonetizationNotifier extends StateNotifier<MonetizationState> {
         AnalyticsService.logDailyRewardAdAlreadyClaimed();
         break;
       case RewardedPlacement.smallShopReward:
-        final availability =
-            _service.rewardedAdAvailability(RewardedPlacement.smallShopReward);
+        final availability = _service.rewardedAdAvailability(
+          RewardedPlacement.smallShopReward,
+        );
         final limit = availability.limit ?? 0;
         AnalyticsService.logShopGiftClaimCount(limit, limit);
         break;

@@ -12,6 +12,9 @@ const int hintScorePenalty = 50;
 const int shuffleScorePenalty = 100;
 
 int comboBonusForStreak(int streak) {
+  if (streak >= 35) return 200;
+  if (streak >= 25) return 175;
+  if (streak >= 15) return 150;
   if (streak >= 5) return 100;
   if (streak == 4) return 50;
   if (streak == 3) return 25;
@@ -40,7 +43,8 @@ int starsForCompletedLevel(GameState state, LevelDefinition level) {
   if (state.status != GameStatus.won) return 0;
 
   final cleanClear = state.hintsUsed == 0 && state.shufflesUsed == 0;
-  final mastered = cleanClear &&
+  final mastered =
+      cleanClear &&
       (state.difficulty != DifficultyMode.normal ||
           state.secondsElapsed <= parTimeSecondsForLevel(level));
   if (mastered) return 3;
@@ -52,15 +56,14 @@ int starsForCompletedLevel(GameState state, LevelDefinition level) {
 List<String> starRequirementsForLevel(
   LevelDefinition level,
   DifficultyMode difficulty,
-) =>
-    [
-      '★ Clear the board',
-      '★★ Use no manual shuffle and at most one hint',
-      if (difficulty == DifficultyMode.normal)
-        '★★★ No hints or shuffles · finish within ${formatClock(parTimeSecondsForLevel(level))}'
-      else
-        '★★★ No hints or shuffles · no time limit',
-    ];
+) => [
+  '★ Clear the board',
+  '★★ Use no manual shuffle and at most one hint',
+  if (difficulty == DifficultyMode.normal)
+    '★★★ No hints or shuffles · finish within ${formatClock(parTimeSecondsForLevel(level))}'
+  else
+    '★★★ No hints or shuffles · no time limit',
+];
 
 String formatClock(int totalSeconds) {
   final minutes = totalSeconds ~/ 60;

@@ -1,0 +1,9 @@
+# Adinkra Tiles free monthly archive
+
+Firebase linked both mobile apps to Analytics property 540496007 on 27 December 2026. The US sandbox has daily export enabled. The first dataset was pending at setup. Do not enable billing or streaming.
+
+Run [sandbox_month.sql](sandbox_month.sql) in the US BigQuery workspace on the 12th of the following month. It reads the preceding calendar month using GA4 event dates. Save the result locally as `artifacts/analytics/YYYY-MM.csv` and a coverage note in the same folder. Keep only aggregates. This folder is ignored by Git. Verify the month and ALL row and flag incomplete coverage. December 2026 is partial. Automatic first opens include all traffic. If production_events is zero, treat the new gameplay measures as unavailable. The new app build has to reach players first.
+
+Use the ALL row for totals. Never add it to platform rows. Compare months only when coverage and tracking are comparable. For a quarter, add counts of events and same-currency amounts from the three monthly files. Use a separate full-quarter GA4 report for unique users. Monthly unique users overlap. Do not sum them or treat wins divided by starts as a matched attempt win rate. Monthly archives cannot recover long-term player cohorts, exact day 60 or 90 retention, or missing daily exports. The full-history scorecard requires separate retained source data.
+
+The age columns count production survey events, not unique people. Compare adult bands against age_responses, and report age_declines and age_dismissals separately. Never interpret missing responses as an age group. Settings edits are counted separately. The scorecard also groups events by installation cohort. The monthly archive can sum these event counts across three complete months. See the [event map](../../docs/ANALYTICS_EVENT_MAP.md#optional-welcome-survey).

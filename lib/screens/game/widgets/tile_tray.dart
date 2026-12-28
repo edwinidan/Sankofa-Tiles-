@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/game_skin.dart';
+import '../../../core/scoring/level_scoring.dart';
 import '../../../models/game_state.dart';
 import '../../../models/tile_model.dart';
 import '../../../providers/game_provider.dart';
@@ -14,14 +15,18 @@ const _slotSize = Size(42, 50);
 const _slotCenters = [42.0, 86.0, 130.0, 174.0];
 
 class TileTray extends StatelessWidget {
-  const TileTray(this.game, {super.key, this.landed});
+  const TileTray(this.game, {super.key, this.landed, this.streak = 0});
+  final int streak;
   final TrayFlight? landed;
   final GameState game;
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    return SizedBox(
+    final color = streak >= 10
+        ? const Color(0xff6effee)
+        : const Color(0xffffd441);
+    final tray = SizedBox(
       width: 216,
       height: 72,
       child: Stack(
@@ -44,6 +49,12 @@ class TileTray extends StatelessWidget {
                   stops: const [0, .08, .9, 1],
                 ),
                 boxShadow: [
+                  if (streak >= 3)
+                    BoxShadow(
+                      color: color.withValues(alpha: .72),
+                      blurRadius: streak >= 10 ? 19 : 10,
+                      spreadRadius: 1,
+                    ),
                   BoxShadow(
                     color: skin.dark,
                     offset: const Offset(0, 3),
@@ -106,6 +117,14 @@ class TileTray extends StatelessWidget {
               ),
         ],
       ),
+    );
+    // Keep the same render box while an incoming tile targets the tray.
+    final multiplier = (pairScore + comboBonusForStreak(streak)) / pairScore;
+    return Semantics(
+      label: streak > 0
+          ? '$streak consecutive pairs, $multiplier times points'
+          : null,
+      child: tray,
     );
   }
 }
@@ -170,26 +189,55 @@ class TrayStrike extends ConsumerWidget {
     final lift = flight.landingSlot - flight.slot > 1 ? -clearance : -5.0;
     final impact = center + Offset(0, lift);
     if (!landed) {
+      const duration = PendingMatchAnimation.impact;
       return IgnorePointer(
         child: TweenAnimationBuilder<double>(
           key: const ValueKey('tray-pickup'),
           tween: Tween(begin: 0, end: 1),
-          duration: PendingMatchAnimation.impact,
-          curve: Curves.easeOutCubic,
+          duration: duration,
           onEnd: flight.matches ? onLanding : onArrival,
           child: _TrayFace(flight.tile),
-          builder: (_, t, child) => Stack(
-            children: [
-              Positioned.fromRect(
-                rect: Rect.fromCenter(
-                  center: Offset.lerp(flight.origin, destination, t)!,
-                  width: _slotSize.width,
-                  height: _slotSize.height,
+          builder: (_, progress, child) {
+            final t = Curves.easeOutCubic.transform(progress);
+            final size = Size.lerp(_slotSize * 1.16, _slotSize, t)!;
+            final artwork = FittedBox(fit: BoxFit.fill, child: child);
+            return Stack(
+              children: [
+                Positioned.fromRect(
+                  rect: Rect.fromCenter(
+                    center: destination,
+                    width: 46,
+                    height: 54,
+                  ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: const Color(0xffbcffef),
+                        width: 2,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0xaf1effc3), blurRadius: 11),
+                      ],
+                    ),
+                  ),
                 ),
-                child: Transform.scale(scale: 1.16 - .16 * t, child: child),
-              ),
-            ],
-          ),
+                if (t < .99)
+                  CustomPaint(
+                    size: Size.infinite,
+                    painter: _FlightTrail(flight.origin, destination, t),
+                  ),
+                Positioned.fromRect(
+                  rect: Rect.fromCenter(
+                    center: Offset.lerp(flight.origin, destination, t)!,
+                    width: size.width,
+                    height: size.height,
+                  ),
+                  child: artwork,
+                ),
+              ],
+            );
+          },
         ),
       );
     }
@@ -237,6 +285,7 @@ class TrayStrike extends ConsumerWidget {
             },
           ),
           WoodImpact(
+            streak: flight.streak,
             center: impact,
             tileSize: const Size(48, 64),
             assetPath: style.face(flight.tile.def),
@@ -254,23 +303,60 @@ class TrayStrike extends ConsumerWidget {
           ),
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
-            duration: PendingMatchAnimation.lifetime,
+            duration: flight.finalPair
+                ? const Duration(milliseconds: 1540)
+                : PendingMatchAnimation.lifetime,
             onEnd: onFinished,
             builder: (_, t, child) {
               final ms =
-                  t * PendingMatchAnimation.lifetime.inMilliseconds -
+                  t *
+                      (flight.finalPair
+                          ? 1540
+                          : PendingMatchAnimation.lifetime.inMilliseconds) -
                   PendingMatchAnimation.impact.inMilliseconds;
               if (ms < 0 || ms > 170) return const SizedBox.shrink();
               final fade = 1 - ms / 170;
-              return Align(
-                alignment: Alignment.topLeft,
-                child: Transform.translate(
-                  offset: impact - const Offset(55, 55),
-                  child: Opacity(
-                    opacity: fade,
-                    child: Transform.scale(scale: 1.6 - fade, child: child),
+              return Stack(
+                children: [
+                  Positioned.fromRect(
+                    rect: Rect.fromCenter(
+                      center: slotCenter(0) + const Offset(66, 0),
+                      width: 216,
+                      height: 64,
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: const Color(
+                            0xfffff9bc,
+                          ).withValues(alpha: fade),
+                          width: 3,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(
+                              0xffffce36,
+                            ).withValues(alpha: .7 * fade),
+                            blurRadius: 18,
+                            spreadRadius: 3,
+                            blurStyle: BlurStyle.outer,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                  Align(
+                    alignment: Alignment.topLeft,
+                    child: Transform.translate(
+                      offset: impact - const Offset(55, 55),
+                      child: Opacity(
+                        opacity: fade,
+                        child: Transform.scale(scale: 1.6 - fade, child: child),
+                      ),
+                    ),
+                  ),
+                ],
               );
             },
             child: const DecoratedBox(
@@ -337,4 +423,36 @@ class TrayControls extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _FlightTrail extends CustomPainter {
+  const _FlightTrail(this.from, this.to, this.t);
+  final Offset from, to;
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tail = Offset.lerp(from, to, (t - .24).clamp(0.0, 1.0))!;
+    final head = Offset.lerp(from, to, t)!;
+    if ((head - tail).distance < 8) return;
+    final paint = Paint()
+      ..strokeCap = StrokeCap.round
+      ..shader = const LinearGradient(
+        colors: [Color(0x00ffe469), Color(0xbbfff9ba)],
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+      ).createShader(Rect.fromPoints(head, tail));
+    for (final dx in [-10.0, 10.0]) {
+      canvas.drawLine(
+        tail.translate(dx, 0),
+        head.translate(dx, 0),
+        paint..strokeWidth = 2,
+      );
+    }
+    canvas.drawLine(tail, head, paint..strokeWidth = 7);
+  }
+
+  @override
+  bool shouldRepaint(_FlightTrail old) =>
+      old.t != t || from != old.from || to != old.to;
 }

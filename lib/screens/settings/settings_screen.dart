@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/developer_tools_config.dart';
+import '../../features/entry_flow/age_survey.dart';
 import '../../core/reminders/local_reminder_service.dart';
 import '../../core/router/navigation_helpers.dart';
 import '../../core/theme/game_skin.dart';
@@ -11,11 +12,16 @@ import '../../core/theme/game_menu_theme.dart';
 import '../../core/utils/analytics_service.dart';
 import '../../providers/admob_provider.dart';
 import '../../providers/progress_provider.dart';
+import '../../providers/monetization_provider.dart';
 import '../../providers/reminder_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/game_menu_components.dart';
 import 'widgets/settings_banner_ad.dart';
 import 'widgets/settings_controls.dart';
+
+final _ageRestrictedProvider = Provider<bool>(
+  (ref) => ref.watch(storageServiceProvider).restricted,
+);
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -81,6 +87,21 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => context.push('/tile-preview'),
           ),
           _ActionRow(
+            icon: Icons.people_outline_rounded,
+            label: 'Age group',
+            onTap: () async {
+              final storage = ref.read(storageServiceProvider);
+              await showAgeSurvey(context, storage, settings: true);
+              if (context.mounted && storage.restricted) {
+                ref
+                    .read(adMobServiceProvider)
+                    .applySurveyPolicy(restricted: true);
+                ref.invalidate(_ageRestrictedProvider);
+                ref.invalidate(monetizationProvider);
+              }
+            },
+          ),
+          _ActionRow(
             icon: Icons.shield_rounded,
             label: 'Privacy Policy',
             onTap: () => _openPrivacyPolicy(context),
@@ -96,10 +117,7 @@ class SettingsScreen extends ConsumerWidget {
               tilePadding: EdgeInsets.zero,
               iconColor: context.skin.mutedInk,
               collapsedIconColor: context.skin.mutedInk,
-              title: Text(
-                'Developer Tools',
-                style: context.skin.caption,
-              ),
+              title: Text('Developer Tools', style: context.skin.caption),
               children: [
                 _ActionRow(
                   icon: Icons.grid_view_rounded,
@@ -113,7 +131,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ),
-          const SettingsBannerAd(),
+          if (!ref.watch(_ageRestrictedProvider)) const SettingsBannerAd(),
         ],
       ),
     );

@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/widgets.dart';
 
+import '../constants/tile_data.dart';
+import '../scoring/combo.dart';
+import '../theme/tile_style.dart';
 import 'crash_reporting_service.dart';
 
 class AudioService with WidgetsBindingObserver {
@@ -14,9 +17,7 @@ class AudioService with WidgetsBindingObserver {
     ),
     // `ambient` mixes with other apps on iOS. The audioplayers API asserts if
     // mixWithOthers is explicitly provided for ambient because it is implicit.
-    iOS: AudioContextIOS(
-      category: AVAudioSessionCategory.ambient,
-    ),
+    iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
   );
 
   static final AudioContext _musicAudioContext = AudioContext(
@@ -25,45 +26,82 @@ class AudioService with WidgetsBindingObserver {
       usageType: AndroidUsageType.game,
       audioFocus: AndroidAudioFocus.none,
     ),
-    iOS: AudioContextIOS(
-      category: AVAudioSessionCategory.ambient,
-    ),
+    iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
   );
 
   final List<AudioPlayer> _sfxPlayers;
   final AudioPlayer _musicPlayer;
   final Map<String, DateTime> _lastSfxPlayedAt = {};
 
+  // A long cheer must survive a flurry of short tile taps.
+  AudioPlayer? _voicePlayer;
+  bool _voiceEnabled;
   bool _soundEnabled;
   bool _musicEnabled;
   double _musicVolume;
   bool _backgroundMusicRequested = false;
   bool _backgroundMusicPlaying = false;
+  bool _musicLoaded = false;
+  bool _inBackground = false;
+  bool _disposed = false;
+  Future<void> _musicChanges = Future.value();
   int _nextSfxPlayer = 0;
+  TileStyle tileStyle;
 
   AudioService({
+    this.tileStyle = TileStyle.wood,
     bool sound = true,
+    bool voice = true,
+    AudioPlayer? voicePlayer,
     bool music = true,
     double musicVolume = 0.7,
     @visibleForTesting AudioPlayer? musicPlayer,
     @visibleForTesting List<AudioPlayer>? sfxPlayers,
-  })  : _soundEnabled = sound,
-        _musicEnabled = music,
-        _musicVolume = musicVolume.clamp(0.0, 1.0),
-        _musicPlayer = musicPlayer ?? AudioPlayer(),
-        _sfxPlayers = sfxPlayers ?? List.generate(4, (_) => AudioPlayer()) {
+  }) : _voiceEnabled = voice,
+       _voicePlayer = voicePlayer,
+       _soundEnabled = sound,
+       _musicEnabled = music,
+       _musicVolume = musicVolume.clamp(0.0, 1.0),
+       _musicPlayer = musicPlayer ?? AudioPlayer(),
+       _sfxPlayers = sfxPlayers ?? List.generate(4, (_) => AudioPlayer()) {
     WidgetsBinding.instance.addObserver(this);
   }
 
-  void setSoundEnabled(bool val) => _soundEnabled = val;
+  void setVoiceEnabled(bool value) {
+    _voiceEnabled = value;
+    if (!value) unawaited(_voicePlayer?.stop());
+  }
+
+  Future<void> playCheer(ComboCheer cheer) async {
+    if (!_soundEnabled || !_voiceEnabled || _inBackground || _disposed) return;
+    try {
+      final player = _voicePlayer ??= AudioPlayer();
+      await player.stop();
+      if (!_soundEnabled || !_voiceEnabled || _inBackground || _disposed) {
+        return;
+      }
+      await player.play(
+        AssetSource('audio/${cheer.asset}'),
+        volume: .66,
+        ctx: _sfxAudioContext,
+      );
+    } catch (error, stack) {
+      CrashReportingService.recordNonFatal(
+        error,
+        stack,
+        reason: 'Combo voice playback failed',
+      );
+    }
+  }
+
+  void setSoundEnabled(bool val) {
+    _soundEnabled = val;
+    if (!val) unawaited(stopSfx());
+  }
 
   void setMusicEnabled(bool val) {
     _musicEnabled = val;
-    if (val && _backgroundMusicRequested) {
-      unawaited(startBackgroundMusic());
-    } else if (!val) {
-      unawaited(_stopMusicPlayback(clearRequest: false));
-    }
+    unawaited(_syncMusic());
   }
 
   void setMusicVolume(double val) {
@@ -76,7 +114,7 @@ class AudioService with WidgetsBindingObserver {
     Duration minInterval = const Duration(milliseconds: 45),
     double volume = 1.0,
   }) async {
-    if (!_soundEnabled) return;
+    if (!_soundEnabled || _disposed || _inBackground) return;
 
     final now = DateTime.now();
     final lastPlayedAt = _lastSfxPlayedAt[fileName];
@@ -90,6 +128,7 @@ class AudioService with WidgetsBindingObserver {
 
     try {
       await player.setPlayerMode(PlayerMode.lowLatency);
+      if (!_soundEnabled || _disposed || _inBackground) return;
       await player.play(
         AssetSource('audio/$fileName'),
         volume: volume.clamp(0.0, 1.0),
@@ -105,74 +144,131 @@ class AudioService with WidgetsBindingObserver {
     }
   }
 
-  Future<void> playTileTap() => _playSfx(
-        'tile_tap.ogg',
-        minInterval: const Duration(milliseconds: 70),
-        volume: 0.75,
-      );
+  // The face ID is shared by both tiles in a pair, unlike the board UID.
+  String _facePath(TileDefinition face) =>
+      'faces/${tileStyle.name}_${face.id}.wav';
+
+  Future<void> prepareBoard(Iterable<TileDefinition> faces) async {
+    if (!_soundEnabled || _disposed) return;
+    final paths = {
+      'match_1.wav',
+      'break_${tileStyle.name}.wav',
+      'break_spark.wav',
+      if (_voiceEnabled)
+        for (final cheer in ComboCheer.values) cheer.asset,
+      ...faces.map(_facePath),
+      for (var i = 2; i <= 5; i++) 'match_$i.wav',
+      'open.wav',
+      'discover.wav',
+    };
+    try {
+      // Warm only this board, leaving the rest of the collection on disk.
+      for (final path in paths) {
+        if (_disposed || !_soundEnabled) return;
+        await AudioCache.instance.load('audio/$path');
+      }
+    } catch (error) {
+      // An uncached effect can still be loaded on its first play.
+      debugPrint('[AudioService] Preload: $error');
+    }
+  }
+
+  Future<void> playTileTap(TileDefinition face) =>
+      _playSfx(_facePath(face), volume: .86, minInterval: Duration.zero);
+  Future<void> playMenuTap() => _playSfx('menu.wav', volume: .62);
+  Future<void> playDeselect() => _playSfx('deselect.wav', volume: .72);
+  Future<void> playBlocked() => _playSfx('blocked.wav', volume: .65);
+  Future<void> playLockOpen() => _playSfx('open.wav', volume: .8);
+  Future<void> playDiscovery() => _playSfx('discover.wav', volume: .76);
   Future<void> playStar(int index) =>
-      _playSfx('match.ogg', volume: .32 + .16 * index);
-  Future<void> playMatch() => _playSfx('match.ogg', volume: 0.9);
-  Future<void> playNoMatch() => _playSfx('no_match.ogg', volume: 0.8);
-  Future<void> playWin() => _playSfx('win.ogg', volume: 0.9);
-  Future<void> playLose() => _playSfx('lose.ogg', volume: 0.85);
+      _playSfx('star_${index.clamp(0, 2) + 1}.wav', volume: .5 + .035 * index);
+  Future<void> playMatch(int streak) async {
+    final materialGain = switch (tileStyle) {
+      TileStyle.wood => .44,
+      TileStyle.jade => .59,
+      TileStyle.ivory => .63,
+    };
+    await Future.wait([
+      _playSfx('match_${streak.clamp(1, 5)}.wav', volume: .74),
+      _playSfx(
+        'break_${tileStyle.name}.wav',
+        volume: materialGain + .012 * streak.clamp(0, 20),
+      ),
+      if (streak >= 5 && streak % 5 == 0)
+        _playSfx('break_spark.wav', volume: streak >= 15 ? .6 : .42),
+    ]);
+  }
+
+  Future<void> playNoMatch() => _playSfx('miss.wav', volume: .6);
+  Future<void> playWin() => _playSfx('win.wav', volume: .74);
+  Future<void> playLose() => _playSfx('lose.wav', volume: .72);
   Future<void> playHint() => _playSfx(
-        'hint.ogg',
-        minInterval: const Duration(milliseconds: 120),
-        volume: 0.7,
-      );
+    'hint.wav',
+    minInterval: const Duration(milliseconds: 120),
+    volume: .6,
+  );
   Future<void> playShuffle() => _playSfx(
-        'shuffle.ogg',
-        minInterval: const Duration(milliseconds: 160),
-        volume: 0.7,
-      );
+    'shuffle.wav',
+    minInterval: const Duration(milliseconds: 160),
+    volume: .74,
+  );
 
-  Future<void> startBackgroundMusic() async {
+  Future<void> startBackgroundMusic() {
     _backgroundMusicRequested = true;
-    if (!_musicEnabled) return;
-    if (_backgroundMusicPlaying) return;
-    try {
-      await _musicPlayer.setReleaseMode(ReleaseMode.loop);
-      await _musicPlayer.play(
-        AssetSource('audio/background_music.mp3'),
-        volume: _musicVolume,
-        ctx: _musicAudioContext,
-      );
-      _backgroundMusicPlaying = true;
-    } catch (error, stackTrace) {
-      debugPrint('[AudioService] Music: $error');
-      CrashReportingService.recordNonFatal(
-        error,
-        stackTrace,
-        reason: 'Background music playback failed',
-      );
-    }
+    return _syncMusic();
   }
 
-  Future<void> stopBackgroundMusic() async {
-    await _stopMusicPlayback(clearRequest: true);
+  Future<void> stopBackgroundMusic() {
+    _backgroundMusicRequested = false;
+    return _syncMusic();
   }
 
-  Future<void> _stopMusicPlayback({required bool clearRequest}) async {
-    if (clearRequest) {
-      _backgroundMusicRequested = false;
-    }
-    try {
-      await _musicPlayer.stop();
-      _backgroundMusicPlaying = false;
-    } catch (error, stackTrace) {
-      debugPrint('[AudioService] Stop music: $error');
-      CrashReportingService.recordNonFatal(
-        error,
-        stackTrace,
-        reason: 'Background music stop failed',
-      );
-    }
+  // A level can end while the track is loading. Serialize player operations
+  // and resume the same loop on the next board, even across short levels.
+  Future<void> _syncMusic() {
+    return _musicChanges = _musicChanges.then((_) async {
+      final play = _backgroundMusicRequested && _musicEnabled && !_inBackground;
+      if (_disposed || play == _backgroundMusicPlaying) return;
+      try {
+        if (!play) {
+          await _musicPlayer.pause();
+        } else if (_musicLoaded) {
+          await _musicPlayer.resume();
+        } else {
+          await _musicPlayer.setReleaseMode(ReleaseMode.loop);
+          if (_disposed ||
+              !_musicEnabled ||
+              !_backgroundMusicRequested ||
+              _inBackground) {
+            return;
+          }
+          await _musicPlayer.play(
+            AssetSource('audio/background_music.mp3'),
+            volume: _musicVolume,
+            ctx: _musicAudioContext,
+          );
+          _musicLoaded = true;
+        }
+        _backgroundMusicPlaying = play;
+      } catch (error, stackTrace) {
+        _musicLoaded = false;
+        _backgroundMusicPlaying = false;
+        debugPrint('[AudioService] Music: $error');
+        CrashReportingService.recordNonFatal(
+          error,
+          stackTrace,
+          reason: 'Background music playback failed',
+        );
+      }
+    });
   }
 
   Future<void> stopSfx() async {
     try {
-      await Future.wait(_sfxPlayers.map((player) => player.stop()));
+      await Future.wait([
+        for (final player in _sfxPlayers) player.stop(),
+        if (_voicePlayer != null) _voicePlayer!.stop(),
+      ]);
     } catch (error, stackTrace) {
       debugPrint('[AudioService] Stop SFX: $error');
       CrashReportingService.recordNonFatal(
@@ -184,10 +280,7 @@ class AudioService with WidgetsBindingObserver {
   }
 
   Future<void> stopGameAudio() async {
-    await Future.wait([
-      stopBackgroundMusic(),
-      stopSfx(),
-    ]);
+    await Future.wait([stopBackgroundMusic(), stopSfx()]);
   }
 
   Future<void> _applyMusicVolume() async {
@@ -205,45 +298,31 @@ class AudioService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      if (_backgroundMusicPlaying) {
-        _musicPlayer.pause().catchError((error, stackTrace) {
-          debugPrint('[AudioService] Lifecycle pause error: $error');
-          CrashReportingService.recordNonFatal(
-            error,
-            stackTrace,
-            reason: 'Background music lifecycle pause failed',
-          );
-        });
-      }
-    } else if (state == AppLifecycleState.resumed) {
-      if (_backgroundMusicRequested && _musicEnabled) {
-        _musicPlayer.resume().catchError((error, stackTrace) {
-          debugPrint('[AudioService] Lifecycle resume error: $error');
-          CrashReportingService.recordNonFatal(
-            error,
-            stackTrace,
-            reason: 'Background music lifecycle resume failed',
-          );
-        });
-        _backgroundMusicPlaying = true;
-      }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.resumed) {
+      _inBackground = state == AppLifecycleState.paused;
+      if (_inBackground) unawaited(_voicePlayer?.stop());
+      unawaited(_syncMusic());
     }
   }
 
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
-    for (final player in _sfxPlayers) {
+    for (final player in [
+      ..._sfxPlayers,
+      if (_voicePlayer != null) _voicePlayer!,
+    ]) {
       unawaited(
         player.dispose().catchError(
-              (Object e) => debugPrint('[AudioService] Dispose SFX: $e'),
-            ),
+          (Object e) => debugPrint('[AudioService] Dispose SFX: $e'),
+        ),
       );
     }
     unawaited(
       _musicPlayer.dispose().catchError(
-            (Object e) => debugPrint('[AudioService] Dispose music: $e'),
-          ),
+        (Object e) => debugPrint('[AudioService] Dispose music: $e'),
+      ),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/game_menu_theme.dart';
+import '../../../core/utils/analytics_service.dart';
 import '../../../core/economy/economy_models.dart';
 import '../../../core/monetization/monetization_models.dart';
 import '../../../models/game_state.dart';
@@ -46,7 +47,7 @@ class GameControlDock extends ConsumerWidget {
                         ? 'Undo (free)'
                         : 'Undo used',
                     explanation:
-                        'Restore your last match. One free Undo per board.',
+                        'Restore your last move. One free Undo per board.',
                     onTap: isPlaying
                         ? () {
                             if (!gameState.canUndo) {
@@ -55,7 +56,9 @@ class GameControlDock extends ConsumerWidget {
                                   content: Text(
                                     gameState.freeUndosRemaining == 0
                                         ? 'Your free Undo has been used for this board.'
-                                        : 'Undo restores your last match. Make a match first; refreshing or resuming a board clears Undo.',
+                                        : gameState.trayMode
+                                        ? 'Make a move first. Shuffling or resuming a board clears Undo.'
+                                        : 'Make a match first. Shuffling or resuming a board clears Undo.',
                                   ),
                                 ),
                               );
@@ -65,7 +68,7 @@ class GameControlDock extends ConsumerWidget {
                             if (used) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Last match restored'),
+                                  content: Text('Last move restored'),
                                   duration: Duration(milliseconds: 1100),
                                 ),
                               );
@@ -87,6 +90,7 @@ class GameControlDock extends ConsumerWidget {
                               final confirmed =
                                   await _showRewardedBoosterConfirmation(
                                     context,
+                                    placement: RewardedPlacement.freeHint,
                                     title: 'No Hints Left',
                                     body:
                                         'Watch a short ad to receive 1 free Hint?',
@@ -136,6 +140,8 @@ class GameControlDock extends ConsumerWidget {
                               final confirmed =
                                   await _showRewardedBoosterConfirmation(
                                     context,
+                                    placement:
+                                        RewardedPlacement.freeRescueShuffle,
                                     title: 'No Shuffles Left',
                                     body:
                                         'Watch a short ad to receive 1 free Shuffle?',
@@ -171,21 +177,6 @@ class GameControlDock extends ConsumerWidget {
                         : null,
                   ),
                 ),
-                Expanded(
-                  child: GameplayButton(
-                    showLabel: true,
-                    diameter: buttonDiameter,
-                    icon: gameState.status == GameStatus.paused
-                        ? Icons.play_arrow_rounded
-                        : Icons.pause_rounded,
-                    label: gameState.status == GameStatus.paused
-                        ? 'Resume'
-                        : 'Pause',
-                    onTap: gameState.status == GameStatus.paused
-                        ? notifier.resumeGame
-                        : (isPlaying ? notifier.pauseGame : null),
-                  ),
-                ),
               ],
             );
           },
@@ -197,9 +188,11 @@ class GameControlDock extends ConsumerWidget {
 
 Future<bool> _showRewardedBoosterConfirmation(
   BuildContext context, {
+  required RewardedPlacement placement,
   required String title,
   required String body,
 }) async {
+  AnalyticsService.offerShown(placement.name);
   final confirmed = await showGamePanel<bool>(
     context: context,
     title: title,

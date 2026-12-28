@@ -10,6 +10,8 @@ import '../core/scoring/level_scoring.dart';
 import '../core/utils/analytics_service.dart';
 import '../core/utils/audio_service.dart';
 import '../core/utils/board_solver.dart';
+import '../core/utils/face_down_tiles.dart';
+import '../core/utils/tray_move.dart';
 import '../core/utils/crash_reporting_service.dart';
 import '../core/utils/haptic_service.dart';
 import 'settings_provider.dart';
@@ -17,13 +19,19 @@ import 'settings_provider.dart';
 final audioServiceProvider = Provider<AudioService>((ref) {
   final settings = ref.read(settingsProvider);
   final service = AudioService(
+    tileStyle: settings.tileStyle,
     sound: settings.soundEnabled,
+    voice: settings.comboVoiceEnabled,
     music: settings.musicEnabled,
     musicVolume: settings.musicVolume,
   );
 
   // Keep AudioService in sync whenever the user changes settings.
   ref.listen<SettingsState>(settingsProvider, (prev, next) {
+    service.tileStyle = next.tileStyle;
+    if (prev?.comboVoiceEnabled != next.comboVoiceEnabled) {
+      service.setVoiceEnabled(next.comboVoiceEnabled);
+    }
     if (prev?.soundEnabled != next.soundEnabled) {
       service.setSoundEnabled(next.soundEnabled);
     }
@@ -39,6 +47,8 @@ final audioServiceProvider = Provider<AudioService>((ref) {
   return service;
 });
 
+final developerTrayProvider = StateProvider<bool>((ref) => false);
+
 final gameProvider = StateNotifierProvider<GameNotifier, GameState>((ref) {
   final audio = ref.watch(audioServiceProvider);
   return GameNotifier(audio, ref);
@@ -49,6 +59,7 @@ class GameNotifier extends StateNotifier<GameState> {
   final Ref _ref;
   final int _reverseSolvedAttempts;
   bool _isDeveloperTest = false;
+  String? _loadingId;
   int _matchAnimationSequence = 0;
   _UndoSnapshot? _undoSnapshot;
 
@@ -56,8 +67,8 @@ class GameNotifier extends StateNotifier<GameState> {
     this._audio,
     this._ref, {
     int reverseSolvedAttempts = _maxReverseSolvedAttempts,
-  })  : _reverseSolvedAttempts = reverseSolvedAttempts,
-        super(GameState.initial());
+  }) : _reverseSolvedAttempts = reverseSolvedAttempts,
+       super(GameState.initial());
 
   @visibleForTesting
   void replaceStateForTesting(GameState testState) {
@@ -70,6 +81,7 @@ class GameNotifier extends StateNotifier<GameState> {
     _isDeveloperTest = false;
     _undoSnapshot = null;
     state = savedState.copyWith(
+      attemptId: savedState.attemptId ?? AnalyticsService.newId(),
       status: GameStatus.playing,
       canUndo: false,
       recoveryNeeded: false,
@@ -78,7 +90,11 @@ class GameNotifier extends StateNotifier<GameState> {
       pendingScorePops: const [],
       pendingMatchAnimations: const [],
     );
+    AnalyticsService.gameplay('level_resumed', state, {
+      'legacy_save': savedState.attemptId == null,
+    });
     _audio.startBackgroundMusic();
+    _audio.prepareBoard(state.tiles.map((t) => t.def));
     _checkStuck();
     return true;
   }
@@ -97,6 +113,8 @@ class GameNotifier extends StateNotifier<GameState> {
     int levelId,
     DifficultyMode difficulty, {
     bool isDeveloperTest = false,
+    String source = 'new',
+    GameState? replacing,
   }) {
     _isDeveloperTest = isDeveloperTest;
     _undoSnapshot = null;
@@ -104,7 +122,20 @@ class GameNotifier extends StateNotifier<GameState> {
     debugPrint('[LEVEL_LOAD] level=$levelId start');
 
     final levelDef = getLevelById(levelId);
-    if (levelDef == null) return;
+    _loadingId = isDeveloperTest ? null : AnalyticsService.newId();
+    if (_loadingId != null) {
+      AnalyticsService.boardLoad(
+        'board_requested',
+        _loadingId!,
+        levelId,
+        difficulty.name,
+        source: source,
+      );
+    }
+    if (levelDef == null) {
+      _handleLevelLoadFailure(levelId, difficulty, totalStopwatch);
+      return;
+    }
 
     // Build the configured symbol multiset for this level.
     final tileModelStopwatch = Stopwatch()..start();
@@ -180,15 +211,21 @@ class GameNotifier extends StateNotifier<GameState> {
         return;
       }
 
-      // New games use classic Mahjong Solitaire presentation: every face is
-      // visible. Covered tiles are still understood when restoring old saves.
-      final preparedTiles = tiles
-          .map((tile) => tile.copyWith(visibility: TileVisibility.revealed))
-          .toList();
+      final trayMode = !isDeveloperTest || _ref.read(developerTrayProvider);
 
       final stateStopwatch = Stopwatch()..start();
+      if (!isDeveloperTest &&
+          replacing != null &&
+          (replacing.status == GameStatus.playing ||
+              replacing.status == GameStatus.paused)) {
+        AnalyticsService.gameplay('level_abandoned', replacing, {
+          'reason': source == 'restart' ? 'restart' : 'replaced',
+        });
+      }
       state = GameState(
-        tiles: preparedTiles,
+        attemptId: _loadingId,
+        tiles: trayMode ? dealFaceDownTiles(levelId, tiles) : tiles,
+        trayMode: trayMode,
         status: GameStatus.playing,
         difficulty: difficulty,
         score: 0,
@@ -198,7 +235,10 @@ class GameNotifier extends StateNotifier<GameState> {
         levelId: levelId,
       );
       if (!_isDeveloperTest) {
-        AnalyticsService.logLevelStarted(levelId, difficulty.name);
+        AnalyticsService.gameplay('level_started', state, {
+          'entry_path': source,
+          'load_ms': totalStopwatch.elapsedMilliseconds,
+        });
       }
       stateStopwatch.stop();
       debugPrint(
@@ -207,6 +247,7 @@ class GameNotifier extends StateNotifier<GameState> {
       );
 
       _audio.startBackgroundMusic();
+      _audio.prepareBoard(state.tiles.map((t) => t.def));
       totalStopwatch.stop();
       debugPrint(
         '[LEVEL_LOAD] level=$levelId total took '
@@ -234,11 +275,12 @@ class GameNotifier extends StateNotifier<GameState> {
       '${totalStopwatch.elapsedMilliseconds} ms',
     );
     if (!_isDeveloperTest) {
-      AnalyticsService.logLevelFailed(
+      AnalyticsService.boardLoad(
+        'board_load_failed',
+        _loadingId!,
         levelId,
         difficulty.name,
-        0,
-        'board_load_failed',
+        elapsed: totalStopwatch.elapsedMilliseconds,
       );
     }
     CrashReportingService.recordNonFatal(
@@ -318,8 +360,11 @@ class GameNotifier extends StateNotifier<GameState> {
         final first = freeTiles[0];
         final second = freeTiles[1];
         removalOrder.add((row: first.row, col: first.col, layer: first.layer));
-        removalOrder
-            .add((row: second.row, col: second.col, layer: second.layer));
+        removalOrder.add((
+          row: second.row,
+          col: second.col,
+          layer: second.layer,
+        ));
 
         remaining = remaining
             .where((tile) => tile.uid != first.uid && tile.uid != second.uid)
@@ -369,10 +414,7 @@ class GameNotifier extends StateNotifier<GameState> {
     final counts = <String, ({TileDefinition def, int count})>{};
     for (final def in deck) {
       final current = counts[def.id];
-      counts[def.id] = (
-        def: def,
-        count: (current?.count ?? 0) + 1,
-      );
+      counts[def.id] = (def: def, count: (current?.count ?? 0) + 1);
     }
 
     final pairs = <TileDefinition>[];
@@ -393,7 +435,8 @@ class GameNotifier extends StateNotifier<GameState> {
       state = state.copyWith(
         tiles: state.tiles
             .map(
-                (tile) => tile.isHinted ? tile.copyWith(isHinted: false) : tile)
+              (tile) => tile.isHinted ? tile.copyWith(isHinted: false) : tile,
+            )
             .toList(),
       );
     }
@@ -408,7 +451,7 @@ class GameNotifier extends StateNotifier<GameState> {
     if (!state.freeTileUids.contains(uid)) {
       final blockingUids = BoardSolver.blockingTileUids(tile, state.tiles);
       HapticService.heavyImpact(_hapticIntensity);
-      _audio.playNoMatch();
+      _audio.playBlocked();
       state = state.copyWith(
         tiles: state.tiles.map((candidate) {
           if (candidate.uid == uid || blockingUids.contains(candidate.uid)) {
@@ -434,7 +477,30 @@ class GameNotifier extends StateNotifier<GameState> {
       return;
     }
 
-    _audio.playTileTap();
+    if (!state.trayMode && state.selectedTileUid == uid) {
+      _audio.playDeselect();
+    } else {
+      _audio.playTileTap(tile.def);
+    }
+    if (state.trayMode) {
+      if (tile.isCovered) {
+        state = state.copyWith(
+          tiles: _hidePeekedTiles(state.tiles)
+              .map(
+                (candidate) => candidate.uid == uid
+                    ? candidate.copyWith(
+                        isPeeked: true,
+                        visibility: TileVisibility.revealed,
+                      )
+                    : candidate,
+              )
+              .toList(),
+        );
+        return;
+      }
+      _collectTile(tile);
+      return;
+    }
 
     if (tile.isCovered && state.selectedTileUid == null) {
       state = state.copyWith(
@@ -505,11 +571,11 @@ class GameNotifier extends StateNotifier<GameState> {
       final matchAnimationStyle = matchAnimationId % 4 == 3
           ? MatchAnimationStyle.secondHitsFirst
           : MatchAnimationStyle.directCollision;
-      final streakBonus = comboBonusForStreak(newStreak);
+      final points = pairScore + comboBonusForStreak(newStreak);
 
       state = state.copyWith(
         tiles: matchedTiles,
-        score: state.score + pairScore + streakBonus,
+        score: state.score + points,
         moves: state.moves + 1,
         clearSelectedTile: true,
         currentStreak: newStreak,
@@ -522,6 +588,7 @@ class GameNotifier extends StateNotifier<GameState> {
           ...state.pendingMatchAnimations,
           PendingMatchAnimation(
             id: matchAnimationId,
+            points: points,
             firstTileUid: firstUid,
             secondTileUid: uid,
             style: matchAnimationStyle,
@@ -531,14 +598,17 @@ class GameNotifier extends StateNotifier<GameState> {
         recoveryNeeded: false,
       );
 
+      final finalPair = state.hasWon;
       Future.delayed(PendingMatchAnimation.impact, () {
         if (!mounted ||
-            !state.pendingMatchAnimations
-                .any((match) => match.id == matchAnimationId)) {
+            !state.pendingMatchAnimations.any(
+              (match) => match.id == matchAnimationId,
+            )) {
           return;
         }
         HapticService.sequence(_hapticIntensity, [0, 80]);
-        _audio.playMatch();
+        _audio.playMatch(newStreak);
+        if (finalPair) _audio.playWin();
       });
 
       _debugFinalTileState();
@@ -582,19 +652,54 @@ class GameNotifier extends StateNotifier<GameState> {
           return t;
         }).toList();
         state = state.copyWith(
-          tiles: _hidePeekedTiles(
-            deselected,
-            onlyTileUids: {firstUid, uid},
-          ),
+          tiles: _hidePeekedTiles(deselected, onlyTileUids: {firstUid, uid}),
         );
         _checkStuck();
       });
     }
   }
 
+  void _collectTile(TileModel tile) {
+    if (state.trayFull || tile.isHidden) return;
+    if (state.freeUndosRemaining > 0) {
+      _undoSnapshot = _UndoSnapshot.fromState(state);
+    }
+    final before = state.tray.length;
+    state = collectTrayTile(
+      state.copyWith(tiles: _hidePeekedTiles(state.tiles)),
+      tile,
+    );
+    final matched = state.tray.length < before;
+    final full = state.trayFull;
+    if (full) {
+      AnalyticsService.gameplay('level_failed', state, {'reason': 'tray_full'});
+      _audio.playLose();
+      _audio.stopBackgroundMusic();
+    } else if (matched) {
+      _checkWin();
+    }
+  }
+
   bool useHint() {
     if (state.status != GameStatus.playing) return false;
 
+    if (state.trayMode) {
+      final ids = state.trayHintUids;
+      if (ids.isEmpty) return false;
+      state = state.copyWith(
+        tiles: [
+          for (final t in state.tiles)
+            t.copyWith(isHinted: ids.contains(t.uid)),
+        ],
+        hintsUsed: state.hintsUsed + 1,
+        score: max(0, state.score - hintScorePenalty),
+      );
+      _audio.playHint();
+      if (!_isDeveloperTest) {
+        AnalyticsService.gameplay('hint_used', state);
+      }
+      return true;
+    }
     final pairs = _findRevealedMatchingPairs(state.tiles);
     if (pairs.isEmpty) {
       return _hintPeekableTiles();
@@ -637,7 +742,7 @@ class GameNotifier extends StateNotifier<GameState> {
       hintsUsed: state.hintsUsed + 1,
     );
     if (!_isDeveloperTest) {
-      AnalyticsService.logHintUsed(state.levelId, state.difficulty.name);
+      AnalyticsService.gameplay('hint_used', state);
     }
 
     return true;
@@ -659,6 +764,7 @@ class GameNotifier extends StateNotifier<GameState> {
     _undoSnapshot = null;
     state = state.copyWith(
       tiles: snapshot.tiles,
+      tray: snapshot.tray,
       score: snapshot.score,
       moves: snapshot.moves,
       currentStreak: snapshot.currentStreak,
@@ -670,6 +776,7 @@ class GameNotifier extends StateNotifier<GameState> {
       pendingScorePops: const [],
       pendingMatchAnimations: const [],
     );
+    AnalyticsService.gameplay('undo_used', state);
     HapticService.selectionClick(_hapticIntensity);
     return true;
   }
@@ -681,10 +788,7 @@ class GameNotifier extends StateNotifier<GameState> {
 
   bool recoverWithOpenPath() {
     if (!state.recoveryNeeded) return false;
-    final shuffled = _shuffleRemaining(
-      penalizeScore: false,
-      logUsage: false,
-    );
+    final shuffled = _shuffleRemaining(penalizeScore: false, logUsage: false);
     if (!shuffled) return false;
     return useOpenPath();
   }
@@ -722,7 +826,7 @@ class GameNotifier extends StateNotifier<GameState> {
     }).toList();
     final newStreak = state.currentStreak + 1;
 
-    _audio.playMatch();
+    _audio.playMatch(newStreak);
     state = state.copyWith(
       tiles: updatedTiles,
       score: state.score + pairScore,
@@ -734,19 +838,25 @@ class GameNotifier extends StateNotifier<GameState> {
       recoveryNeeded: false,
     );
     _undoSnapshot = null;
-    _checkWin();
+    _checkWin(assisted: true);
     _checkStuck();
     return true;
   }
 
-  bool _shuffleRemaining({
-    bool penalizeScore = true,
-    bool logUsage = true,
-  }) {
+  bool _shuffleRemaining({bool penalizeScore = true, bool logUsage = true}) {
     if (state.status != GameStatus.playing) return false;
 
-    final unmatched = state.tiles.where((t) => !t.isMatched).toList();
-    final matched = state.tiles.where((t) => t.isMatched).toList();
+    // Include held tiles so the solver sees complete pairs during a shuffle.
+    final held = state.tray.map((tile) => tile.uid).toSet();
+    final unmatched = <TileModel>[];
+    final matched = <TileModel>[];
+    for (final tile in state.tiles) {
+      if (tile.isMatched && !held.contains(tile.uid)) {
+        matched.add(tile);
+      } else {
+        unmatched.add(tile);
+      }
+    }
     if (unmatched.length < 2) return false;
 
     List<TileModel>? solvableShuffle;
@@ -773,10 +883,7 @@ class GameNotifier extends StateNotifier<GameState> {
       });
 
       final candidate = [...matched, ...reshuffled];
-      if (BoardSolver.isSolvable(
-        candidate,
-        maxSearchNodes: _moveSearchNodes,
-      )) {
+      if (BoardSolver.isSolvable(candidate, maxSearchNodes: _moveSearchNodes)) {
         solvableShuffle = candidate;
         debugPrint('Shuffle produced solvable board in $attempt attempt(s).');
         break;
@@ -792,6 +899,7 @@ class GameNotifier extends StateNotifier<GameState> {
 
     state = state.copyWith(
       tiles: solvableShuffle,
+      tray: const [],
       score: penalizeScore
           ? (state.score - shuffleScorePenalty).clamp(0, 999999)
           : state.score,
@@ -803,7 +911,7 @@ class GameNotifier extends StateNotifier<GameState> {
     );
     _undoSnapshot = null;
     if (logUsage && !_isDeveloperTest) {
-      AnalyticsService.logShuffleUsed(state.levelId, state.difficulty.name);
+      AnalyticsService.gameplay('shuffle_used', state);
     }
     return true;
   }
@@ -812,7 +920,7 @@ class GameNotifier extends StateNotifier<GameState> {
     if (state.status != GameStatus.playing) return;
     state = state.copyWith(status: GameStatus.paused);
     if (!_isDeveloperTest) {
-      AnalyticsService.logPauseUsed(state.levelId, state.difficulty.name);
+      AnalyticsService.gameplay('pause_used', state);
     }
   }
 
@@ -826,13 +934,20 @@ class GameNotifier extends StateNotifier<GameState> {
   void resumeGame() {
     if (state.status != GameStatus.paused) return;
     state = state.copyWith(status: GameStatus.playing);
+    AnalyticsService.gameplay('pause_ended', state);
   }
 
-  void _checkWin() {
+  void _checkWin({bool assisted = false}) {
+    // Called after each successful pair, including the final pair.
+    if (!state.recordedFirstMatch && state.attemptId != null) {
+      state = state.copyWith(recordedFirstMatch: true);
+      AnalyticsService.gameplay('first_match', state, {'assisted': assisted});
+    }
     if (!state.hasWon) return;
     final level = getLevelById(state.levelId);
-    final completionBonus =
-        level == null ? 0 : completionBonusForState(state, level);
+    final completionBonus = level == null
+        ? 0
+        : completionBonusForState(state, level);
     state = state.copyWith(
       status: GameStatus.won,
       score: state.score + completionBonus,
@@ -841,12 +956,17 @@ class GameNotifier extends StateNotifier<GameState> {
     );
     _undoSnapshot = null;
 
-    _audio.playWin();
+    AnalyticsService.gameplay('level_completed', state, {
+      if (level != null) 'stars': starsForCompletedLevel(state, level),
+    });
+    // Animated pairs play the win cue at impact, after the tiles meet.
+    if (assisted) _audio.playWin();
     _audio.stopBackgroundMusic();
   }
 
   void _checkStuck() {
-    if (state.status != GameStatus.playing) return;
+    // Tray players choose whether to shuffle, even after restoring a dead end.
+    if (state.trayMode || state.status != GameStatus.playing) return;
     _debugFinalTileState();
     if (state.isStuck) {
       final recoveredAutomatically = _shuffleRemaining(
@@ -854,8 +974,9 @@ class GameNotifier extends StateNotifier<GameState> {
         logUsage: false,
       );
       if (recoveredAutomatically) {
-        state =
-            state.copyWith(automaticRefreshes: state.automaticRefreshes + 1);
+        state = state.copyWith(
+          automaticRefreshes: state.automaticRefreshes + 1,
+        );
         debugPrint(
           'No moves remained; automatically prepared a solvable continuation.',
         );
@@ -910,15 +1031,15 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   List<TilePair> _findRevealedMatchingPairs(List<TileModel> tiles) {
-    return BoardSolver.findAvailableMatchingPairs(tiles)
-        .where((pair) => pair.first.isRevealed && pair.second.isRevealed)
-        .toList();
+    return BoardSolver.findAvailableMatchingPairs(
+      tiles,
+    ).where((pair) => pair.first.isRevealed && pair.second.isRevealed).toList();
   }
 
   bool _hintPeekableTiles() {
-    final peekable = BoardSolver.getFreeTiles(state.tiles)
-        .where((tile) => tile.isCovered)
-        .toList();
+    final peekable = BoardSolver.getFreeTiles(
+      state.tiles,
+    ).where((tile) => tile.isCovered).toList();
     if (peekable.isEmpty) return false;
 
     final pair = _findPeekableMatchingPair(peekable);
@@ -940,7 +1061,7 @@ class GameNotifier extends StateNotifier<GameState> {
       hintsUsed: state.hintsUsed + 1,
     );
     if (!_isDeveloperTest) {
-      AnalyticsService.logHintUsed(state.levelId, state.difficulty.name);
+      AnalyticsService.gameplay('hint_used', state);
     }
 
     return true;
@@ -986,7 +1107,9 @@ class GameNotifier extends StateNotifier<GameState> {
 }
 
 class _UndoSnapshot {
+  final List<TileModel> tray;
   const _UndoSnapshot({
+    required this.tray,
     required this.tiles,
     required this.score,
     required this.moves,
@@ -996,6 +1119,7 @@ class _UndoSnapshot {
 
   factory _UndoSnapshot.fromState(GameState state) {
     return _UndoSnapshot(
+      tray: state.tray,
       tiles: state.tiles.map((tile) {
         return tile.copyWith(
           isSelected: false,

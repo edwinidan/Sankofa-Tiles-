@@ -4,6 +4,7 @@ import '../scoring/level_scoring.dart';
 import '../constants/tile_data.dart';
 import '../constants/tile_unlock_data.dart';
 import '../utils/storage_service.dart';
+import '../utils/analytics_service.dart';
 import '../../models/game_state.dart';
 import 'economy_config.dart';
 import 'economy_models.dart';
@@ -37,7 +38,10 @@ class EconomyService {
         _storage.hasEconomyTransaction(transactionId)) {
       return false;
     }
-    await _storage.setCowries(_storage.getCowries() + amount);
+    final before = _storage.getCowries();
+    final after = (before + amount).clamp(0, 1 << 31);
+    await _storage.setCowries(after);
+    AnalyticsService.logWalletChanged(reason, after - before, after);
     if (transactionId != null) {
       await _storage.recordEconomyTransaction(transactionId);
     }
@@ -47,8 +51,12 @@ class EconomyService {
   Future<bool> spendCowries(int amount, {required String reason}) async {
     if (amount <= 0) return false;
     final balance = _storage.getCowries();
-    if (balance < amount) return false;
+    if (balance < amount) {
+      AnalyticsService.insufficientFunds(reason, amount, balance);
+      return false;
+    }
     await _storage.setCowries(balance - amount);
+    AnalyticsService.logWalletChanged(reason, -amount, balance - amount);
     return true;
   }
 
@@ -64,6 +72,7 @@ class EconomyService {
       return false;
     }
     await _storage.setBooster(type, _storage.getBooster(type) + count);
+    AnalyticsService.logBoosterChanged(type.name, reason, count);
     if (transactionId != null) {
       await _storage.recordEconomyTransaction(transactionId);
     }
@@ -74,6 +83,7 @@ class EconomyService {
     final current = _storage.getBooster(type);
     if (current <= 0) return false;
     await _storage.setBooster(type, current - 1);
+    AnalyticsService.logBoosterChanged(type.name, 'spend', -1);
     return true;
   }
 
@@ -174,7 +184,8 @@ class EconomyService {
       final added = await addCowries(
         EconomyConfig.chapterCompletionCowries,
         reason: 'chapter_complete',
-        transactionId: chapterForLevel(levelId).rewardTransactionId ??
+        transactionId:
+            chapterForLevel(levelId).rewardTransactionId ??
             'chapter:${chapterForLevel(levelId).index}:complete',
       );
       if (added) cowries += EconomyConfig.chapterCompletionCowries;
@@ -197,8 +208,10 @@ class EconomyService {
   }
 
   void backfillCollectionUnlocks() {
-    final completed =
-        _storage.getHighestCompletedLevel().clamp(0, kLevels.length);
+    final completed = _storage.getHighestCompletedLevel().clamp(
+      0,
+      kLevels.length,
+    );
     for (final id in tileIdsUnlockedThroughLevel(completed)) {
       _storage.unlockCollectionIdSync(id);
     }
@@ -248,25 +261,25 @@ class EconomyService {
   }
 
   bool _isAchievementEarned(
-      AchievementDefinition achievement, GameState state) {
+    AchievementDefinition achievement,
+    GameState state,
+  ) {
     final completed = _storage.getHighestCompletedLevel() > state.levelId
         ? _storage.getHighestCompletedLevel()
         : state.levelId;
     final currentStars = _computeStarsForLevel(state);
-    final totalStars = kLevels.fold(
-      0,
-      (sum, level) {
-        final stored = _storage.getStars(level.id);
-        if (level.id == state.levelId && currentStars > stored) {
-          return sum + currentStars;
-        }
-        return sum + stored;
-      },
-    );
+    final totalStars = kLevels.fold(0, (sum, level) {
+      final stored = _storage.getStars(level.id);
+      if (level.id == state.levelId && currentStars > stored) {
+        return sum + currentStars;
+      }
+      return sum + stored;
+    });
     return switch (achievement.id) {
       'first_level' => completed >= 1 || state.levelId >= 1,
-      'first_three_star' => _computeStarsForLevel(state) >= 3 ||
-          kLevels.any((level) => _storage.getStars(level.id) >= 3),
+      'first_three_star' =>
+        _computeStarsForLevel(state) >= 3 ||
+            kLevels.any((level) => _storage.getStars(level.id) >= 3),
       'five_match_streak' => state.bestStreak >= 5,
       'ten_levels' => completed >= 10,
       'no_hint_clear' => state.hintsUsed == 0,
@@ -274,8 +287,9 @@ class EconomyService {
       'chapter_complete' => isChapterFinalLevel(state.levelId),
       'discover_20_symbols' => _storage.getUnlockedCollectionIds().length >= 20,
       'earn_50_stars' => totalStars >= 50,
-      'complete_campaign' => completed >= kPlannedCampaignLevelCount ||
-          state.levelId >= kPlannedCampaignLevelCount,
+      'complete_campaign' =>
+        completed >= kPlannedCampaignLevelCount ||
+            state.levelId >= kPlannedCampaignLevelCount,
       _ => false,
     };
   }

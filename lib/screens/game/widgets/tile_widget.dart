@@ -17,7 +17,16 @@ import '../../../widgets/tile_back.dart';
 import 'tile_selection_light.dart';
 
 class TrayFlight extends Notification {
-  TrayFlight(this.tile, this.origin, this.slot, this.before, this.finalPair, this.points);
+  TrayFlight(
+    this.tile,
+    this.origin,
+    this.slot,
+    this.before,
+    this.finalPair,
+    this.points, {
+    this.streak = 1,
+  });
+  final int streak;
   final int points;
   final List<TileModel> before;
   final bool finalPair;
@@ -46,10 +55,11 @@ class TileWidget extends ConsumerStatefulWidget {
   final bool showSuitCode;
   final bool forceHideName;
   final bool isAvailable;
+  final bool shadowBehindLayer;
   final bool isCoordinatedMatch;
   final bool isBlockedTarget;
   final bool isIdleHint;
-  final Color? selectionOutline;
+  final Widget? hintOverlay;
   final bool isHinted;
   final ValueChanged<bool>? onPressChanged;
 
@@ -62,10 +72,11 @@ class TileWidget extends ConsumerStatefulWidget {
     this.showSuitCode = true,
     this.forceHideName = false,
     this.isAvailable = false,
+    this.shadowBehindLayer = false,
     this.isCoordinatedMatch = false,
     this.isBlockedTarget = false,
     this.isIdleHint = false,
-    this.selectionOutline,
+    this.hintOverlay,
     this.isHinted = false,
     this.onPressChanged,
   });
@@ -210,8 +221,7 @@ class _TileWidgetState extends ConsumerState<TileWidget>
           .scale(end: Offset.zero, duration: 210.ms, curve: Curves.easeIn)
           .fade(end: 0, duration: 210.ms);
     }
-    // Covered or blocked: visible back artwork. Free covered tiles can be
-    // tapped to peek/select, then return face-down unless matched.
+    // A face-down tile follows the same blocking rules as a face-up tile.
     else if (tile.isCovered) {
       body = _buildInteractiveTile(
         tile: tile,
@@ -220,7 +230,11 @@ class _TileWidgetState extends ConsumerState<TileWidget>
         child: _withDepth(
           tile,
           tileW,
-          TileBackWidget(width: tileW, height: tileH, style: style),
+          Semantics(
+            label: 'Face-down tile',
+            child: TileBackWidget(width: tileW, height: tileH, style: style),
+          ),
+          blocked: !widget.isAvailable,
         ),
       );
     }
@@ -306,9 +320,19 @@ class _TileWidgetState extends ConsumerState<TileWidget>
     if (_lit) {
       child = TileSelectionLight(
         assetPath: texture,
-        outline: widget.selectionOutline,
         reduced: reduced,
         child: child,
+      );
+    }
+    if (widget.hintOverlay case final overlay?) {
+      // Keep the pointer and face in the same lift and pulse transforms.
+      child = Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          Positioned.fill(child: IgnorePointer(child: overlay)),
+        ],
       );
     }
     return GestureDetector(
@@ -317,7 +341,8 @@ class _TileWidgetState extends ConsumerState<TileWidget>
         if (game.trayMode &&
             game.status == GameStatus.playing &&
             !reduced &&
-            game.availableTileUids.contains(tile.uid)) {
+            game.availableTileUids.contains(tile.uid) &&
+            !game.peekableTileUids.contains(tile.uid)) {
           final box = context.findRenderObject() as RenderBox;
           final index = game.tray.indexWhere((t) => t.def.id == tile.def.id);
           TrayFlight(
@@ -327,6 +352,7 @@ class _TileWidgetState extends ConsumerState<TileWidget>
             game.tray,
             game.remainingPairs == 1 && index >= 0,
             pairScore + comboBonusForStreak(game.currentStreak + 1),
+            streak: game.currentStreak + 1,
           ).dispatch(context);
         }
         ref.read(gameProvider.notifier).selectTile(tile.uid);
@@ -459,47 +485,58 @@ class _TileWidgetState extends ConsumerState<TileWidget>
       );
     }
 
-    final isBlocked = !widget.isAvailable && !tile.isMatched;
     return _withDepth(
       tile,
       tileW,
-      Stack(
-        fit: StackFit.passthrough,
-        children: [
-          tileBody,
-          if (isBlocked)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: SankofaGameTheme.backgroundTop.withValues(
-                      alpha: 0.11,
-                    ),
-                    borderRadius: BorderRadius.circular(
-                      SankofaGameTheme.tileRadius,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      tileBody,
+      blocked: !widget.isAvailable && !tile.isMatched,
     );
   }
 
-  Widget _withDepth(TileModel tile, double width, Widget child) {
+  Widget _withDepth(
+    TileModel tile,
+    double width,
+    Widget child, {
+    bool blocked = false,
+  }) {
     // Light comes from the upper left, matching the board's layer offsets.
     final z = tile.layer.clamp(0, 6).toDouble();
     final scale = (width / 48).clamp(.65, 1.5);
-    final raised = _lit || tile.isMatched;
+    final guided = widget.isHinted && widget.hintOverlay != null;
+    final raised = _lit || tile.isMatched || guided;
     final lift = z + (raised ? 3 : 0);
     final corners = BorderRadius.circular(SankofaGameTheme.tileRadius);
+    // Composite both effects onto the artwork's alpha. The transparent
+    // padding around the bevel must never tint the board or the tile below.
+    final tint = blocked
+        ? SankofaGameTheme.backgroundTop.withValues(alpha: .11)
+        : Colors.transparent;
+    final lighting = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        Color.alphaBlend(Colors.white.withValues(alpha: .24 + .035 * z), tint),
+        tint,
+        tint,
+        Color.alphaBlend(const Color(0x39000000), tint),
+      ],
+      stops: const [0, .23, .78, 1],
+    );
+    final face = ShaderMask(
+      blendMode: BlendMode.srcATop,
+      shaderCallback: lighting.createShader,
+      child: child,
+    );
+    if (widget.shadowBehindLayer) return face;
+
     return Container(
       decoration: BoxDecoration(
         borderRadius: corners,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: .24 + .026 * z),
+            color: Colors.black.withValues(
+              alpha: (guided ? .46 : .24) + .026 * z,
+            ),
             offset: Offset(1.2 + lift * .56, 3 + lift * 1.12) * scale,
             blurRadius: (5 + lift * 1.55) * scale,
             spreadRadius: -1.1 * scale,
@@ -512,21 +549,7 @@ class _TileWidgetState extends ConsumerState<TileWidget>
           ),
         ],
       ),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: corners,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: .24 + .035 * z),
-            Colors.transparent,
-            Colors.transparent,
-            const Color(0x39000000),
-          ],
-          stops: const [0, .23, .78, 1],
-        ),
-      ),
-      child: child,
+      child: face,
     );
   }
 

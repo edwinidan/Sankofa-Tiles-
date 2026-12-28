@@ -4,6 +4,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/level_data.dart';
 import '../../../core/constants/layout_data.dart';
+import '../../../core/theme/sankofa_game_theme.dart';
 import '../../../core/utils/board_layout_geometry.dart';
 import '../../../core/utils/board_solver.dart';
 import '../../../models/game_state.dart';
@@ -238,13 +239,68 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
           );
         }
 
+        Widget enterBoard(Widget child, int index) {
+          if (!widget.animateEntrance) return child;
+          return child
+              .animate(delay: (index * 25).ms)
+              .fadeIn(duration: 300.ms)
+              .slideY(begin: 0.4, duration: 300.ms, curve: Curves.easeOut);
+        }
+
+        // Paint each layer's shadows before any of its faces. Lifted tiles
+        // keep their own shadow so it follows their animated transform.
+        bool restsOnBoard(TileModel tile) =>
+            !tile.isHinted && _visualPriority(tile, matchAnimations) == 0;
+
+        final shadowsByLayer = <int, List<Widget>>{};
+        final scale = (tileW / 48).clamp(.65, 1.5);
+        for (final (index, tile) in sortedTiles.indexed) {
+          final offset = tileOffset(tile.row, tile.col, tile.layer);
+          final z = tile.layer.clamp(0, 6).toDouble();
+
+          final shadow = DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(SankofaGameTheme.tileRadius),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .62 + .02 * z),
+                  offset: Offset(.5 + z * .22, 1.7 + z * .72) * scale,
+                  blurRadius: (9 + z * .9) * scale,
+                  spreadRadius: 1.2 * scale,
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .54),
+                  offset: Offset(.4, 1.4 + z * .2) * scale,
+                  blurRadius: 4 * scale,
+                  spreadRadius: -1.5 * scale,
+                ),
+              ],
+            ),
+          );
+          (shadowsByLayer[tile.layer] ??= []).add(
+            Positioned(
+              key: ValueKey(('shadow', tile.uid)),
+              left: offset.dx,
+              top: offset.dy,
+              width: tileW,
+              height: tileH,
+              child: IgnorePointer(
+                child: enterBoard(
+                  restsOnBoard(tile) ? shadow : const SizedBox.shrink(),
+                  index,
+                ),
+              ),
+            ),
+          );
+        }
+
         Widget board = SizedBox(
           width: constraints.maxWidth,
           height: constraints.maxHeight,
           child: Stack(
             clipBehavior: Clip.hardEdge,
             children: [
-              ...sortedTiles.asMap().entries.map((entry) {
+              ...sortedTiles.asMap().entries.expand((entry) {
                 final index = entry.key;
                 final tile = entry.value;
                 final offset = tileOffset(tile.row, tile.col, tile.layer);
@@ -264,6 +320,7 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                     : collisionOffsetFor(matchAnimation);
 
                 Widget child = TileWidget(
+                  shadowBehindLayer: restsOnBoard(tile),
                   style: style,
                   tile: tile,
                   width: tileW,
@@ -336,25 +393,17 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                   );
                 }
 
-                if (!isCoordinatedMatch && widget.animateEntrance) {
-                  child = child
-                      .animate(delay: (index * 25).ms)
-                      .fadeIn(duration: 300.ms)
-                      .slideY(
-                        begin: 0.4,
-                        duration: 300.ms,
-                        curve: Curves.easeOut,
-                      );
-                }
-
-                return Positioned(
-                  key: ValueKey(tile.uid),
-                  left: offset.dx,
-                  top: offset.dy,
-                  width: tileW,
-                  height: tileH,
-                  child: child,
-                );
+                return [
+                  ...?shadowsByLayer.remove(tile.layer),
+                  Positioned(
+                    key: ValueKey(tile.uid),
+                    left: offset.dx,
+                    top: offset.dy,
+                    width: tileW,
+                    height: tileH,
+                    child: isCoordinatedMatch ? child : enterBoard(child, index),
+                  ),
+                ];
               }),
               if (target != null)
                 for (final uid in gameState.blockingTileUids)

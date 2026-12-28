@@ -9,10 +9,19 @@ class ChapterDefinition {
     required this.featuredSymbol,
     required this.meaning,
     this.rewardTransactionId,
+    this.landmark,
+    this.location,
   });
 
   final int index;
+  // Keep the original campaign title for level data and legacy chapters.
   final String title;
+  final String? landmark;
+  final String? location;
+  String get destination => landmark ?? title;
+  String get artwork => index == 1
+      ? 'assets/menu/arch_pastel.png'
+      : 'assets/menu/landmark_$index.webp';
   final int levelStart;
   final int levelEnd;
   final String featuredSymbol;
@@ -209,7 +218,10 @@ const kChapters = [
     levelStart: 1,
     levelEnd: 20,
     featuredSymbol: 'Sankofa',
-    meaning: 'Begin at the coast, carrying memory from beach to river mouth.',
+    landmark: 'Independence Arch',
+    location: 'Accra, Greater Accra',
+    meaning:
+        'Begin beneath the Black Star, a reminder of Ghana’s independence.',
   ),
   ChapterDefinition(
     index: 2,
@@ -217,7 +229,10 @@ const kChapters = [
     levelStart: 21,
     levelEnd: 40,
     featuredSymbol: 'Nyansapo',
-    meaning: 'Carry highland wisdom westward along Ghana’s historic shore.',
+    landmark: 'Kwame Nkrumah Mausoleum',
+    location: 'Memorial Park, Accra',
+    meaning:
+        'Pause by the reflecting pools at the resting place of Ghana’s first president.',
   ),
   ChapterDefinition(
     index: 3,
@@ -225,7 +240,9 @@ const kChapters = [
     levelStart: 41,
     levelEnd: 60,
     featuredSymbol: 'Gye Nyame',
-    meaning: 'Travel from the great lake to the harbor through patient paths.',
+    landmark: 'Jamestown Lighthouse',
+    location: 'Jamestown, Accra',
+    meaning: 'Look out over the fishing harbour from the red and white tower.',
   ),
   ChapterDefinition(
     index: 4,
@@ -233,7 +250,10 @@ const kChapters = [
     levelStart: 61,
     levelEnd: 80,
     featuredSymbol: 'Dwennimmen',
-    meaning: 'Follow festival rhythms inland toward the Volta highlands.',
+    landmark: 'National Theatre',
+    location: 'Accra, Greater Accra',
+    meaning:
+        'Follow the sweeping curves of a home for Ghanaian music, dance and drama.',
   ),
   ChapterDefinition(
     index: 5,
@@ -241,7 +261,9 @@ const kChapters = [
     levelStart: 81,
     levelEnd: 100,
     featuredSymbol: 'Nsoromma',
-    meaning: 'Cross northern courtyards beneath stars and woven paths.',
+    landmark: 'Aburi Botanical Gardens',
+    location: 'Aburi, Eastern Region',
+    meaning: 'Walk the avenue of palms in the cool air of the Akuapem hills.',
   ),
   ChapterDefinition(
     index: 6,
@@ -249,7 +271,9 @@ const kChapters = [
     levelStart: 101,
     levelEnd: 120,
     featuredSymbol: 'Mframadan',
-    meaning: 'Let coastal memory become renewal among the eastern ridges.',
+    landmark: 'Boti Falls',
+    location: 'Yilo Krobo, Eastern Region',
+    meaning: 'Watch two streams spill over the rock face into one pool.',
   ),
   ChapterDefinition(
     index: 7,
@@ -257,7 +281,9 @@ const kChapters = [
     levelStart: 121,
     levelEnd: 140,
     featuredSymbol: 'Nkyinkyim',
-    meaning: 'Navigate crossroads and green abundance with steady judgment.',
+    landmark: 'Akosombo Dam',
+    location: 'Akosombo, Eastern Region',
+    meaning: 'Trace the Volta River between the hills below Lake Volta.',
   ),
   ChapterDefinition(
     index: 8,
@@ -265,7 +291,9 @@ const kChapters = [
     levelStart: 141,
     levelEnd: 160,
     featuredSymbol: 'Adinkrahene',
-    meaning: 'Turn golden paths into strong foundations for the road ahead.',
+    landmark: 'Wli Waterfalls',
+    location: 'Wli, Volta Region',
+    meaning: 'Follow the forest trail to the cool spray of the lower falls.',
   ),
   ChapterDefinition(
     index: 9,
@@ -273,7 +301,9 @@ const kChapters = [
     levelStart: 161,
     levelEnd: 180,
     featuredSymbol: 'Akofena',
-    meaning: 'Carry purpose from the twin-city coast across the savanna.',
+    landmark: 'Mount Afadja',
+    location: 'Volta Region',
+    meaning: 'Climb above the treetops for a view of the rolling hills.',
   ),
   ChapterDefinition(
     index: 10,
@@ -281,7 +311,10 @@ const kChapters = [
     levelStart: 181,
     levelEnd: 200,
     featuredSymbol: 'Sankofa',
-    meaning: 'Join the Ashanti heartland to the capital’s living energy.',
+    landmark: 'Cape Coast Castle',
+    location: 'Cape Coast, Central Region',
+    meaning:
+        'Remember the people held here and forced across the Atlantic in the slave trade.',
   ),
   ChapterDefinition(
     index: 11,
@@ -289,7 +322,9 @@ const kChapters = [
     levelStart: 201,
     levelEnd: 220,
     featuredSymbol: 'Sankofa',
-    meaning: 'Return with wisdom and cross into a new layered frontier.',
+    landmark: 'Kakum Canopy Walkway',
+    location: 'Kakum National Park, Central Region',
+    meaning: 'Cross the suspended bridges high among the rainforest trees.',
   ),
   ChapterDefinition(
     index: 12,
@@ -297,7 +332,10 @@ const kChapters = [
     levelStart: 221,
     levelEnd: 240,
     featuredSymbol: 'Adinkrahene',
-    meaning: 'Build living memory into a sanctuary for every path behind you.',
+    landmark: 'Elmina Castle',
+    location: 'Elmina, Central Region',
+    meaning:
+        'Honour the lives of those taken from this coast through the transatlantic slave trade.',
   ),
   ChapterDefinition(
     index: 13,
@@ -305,7 +343,9 @@ const kChapters = [
     levelStart: 241,
     levelEnd: 260,
     featuredSymbol: 'Nkyinkyim',
-    meaning: 'Read the branching currents and choose each crossing with care.',
+    landmark: 'Nzulezu Stilt Village',
+    location: 'Lake Tadane, Western Region',
+    meaning: 'Glide by canoe past homes built on stilts above the lake.',
   ),
   ChapterDefinition(
     index: 14,
@@ -313,7 +353,9 @@ const kChapters = [
     levelStart: 261,
     levelEnd: 280,
     featuredSymbol: 'Nyame Dua',
-    meaning: 'Walk beneath the ancestral canopy and safeguard living memory.',
+    landmark: 'Lake Bosomtwe',
+    location: 'Ashanti Region',
+    meaning: 'Take in the circle of green hills surrounding this crater lake.',
   ),
   ChapterDefinition(
     index: 15,
@@ -321,7 +363,9 @@ const kChapters = [
     levelStart: 281,
     levelEnd: 300,
     featuredSymbol: 'Adinkrahene',
-    meaning: 'Gather wisdom in royal courts and follow the golden procession.',
+    landmark: 'Manhyia Palace Museum',
+    location: 'Kumasi, Ashanti Region',
+    meaning: 'Discover the stories of Asante royalty in the former palace.',
   ),
   ChapterDefinition(
     index: 16,
@@ -329,7 +373,9 @@ const kChapters = [
     levelStart: 301,
     levelEnd: 320,
     featuredSymbol: 'Sankofa',
-    meaning: 'Follow the rhythm of gathering, listening, and returning.',
+    landmark: 'Kintampo Waterfalls',
+    location: 'Kintampo, Bono East Region',
+    meaning: 'Follow the rushing water as it fans out across the rock steps.',
   ),
   ChapterDefinition(
     index: 17,
@@ -337,8 +383,10 @@ const kChapters = [
     levelStart: 321,
     levelEnd: 340,
     featuredSymbol: 'Osram ne Nsoromma',
+    landmark: 'Larabanga Mosque',
+    location: 'Larabanga, Savannah Region',
     meaning:
-        'Follow woven paths through northern courts and gather each thread.',
+        'Notice the wooden beams that rise from the mosque’s sculpted earthen walls.',
   ),
   ChapterDefinition(
     index: 18,
@@ -346,7 +394,10 @@ const kChapters = [
     levelStart: 341,
     levelEnd: 360,
     featuredSymbol: 'Nsoromma',
-    meaning: 'Gather by the coast and carry the light of a shared celebration.',
+    landmark: 'Mole National Park',
+    location: 'Savannah Region',
+    meaning:
+        'Watch elephants gather at the water’s edge in the late afternoon.',
   ),
   ChapterDefinition(
     index: 19,
@@ -355,7 +406,10 @@ const kChapters = [
     levelStart: 361,
     levelEnd: 380,
     featuredSymbol: 'Tabono',
-    meaning: 'Follow calm waters through island courts and lakeside terraces.',
+    landmark: 'Paga Crocodile Pond',
+    location: 'Paga, Upper East Region',
+    meaning:
+        'End the journey beside the crocodiles held sacred by the people of Paga.',
   ),
 ];
 

@@ -1,3 +1,4 @@
+import 'package:sankofa_tiles/core/utils/analytics_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sankofa_tiles/core/economy/economy_config.dart';
@@ -34,6 +35,33 @@ const _wonLevelOne = GameState(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'wallet analytics exclude duplicates and distinguish rejected spends',
+    () async {
+      final economy = EconomyService(await _storage({}));
+      final events = <(String, Map<String, Object>)>[];
+      AnalyticsService.observer = (name, params) => events.add((name, params));
+      addTearDown(() => AnalyticsService.observer = null);
+      for (var i = 0; i < 2; i++) {
+        await economy.addCowries(
+          25,
+          reason: 'daily_reward',
+          transactionId: 'private',
+        );
+      }
+      await economy.spendCowries(10, reason: 'hint');
+      await economy.spendCowries(20, reason: 'shuffle');
+      expect(events.map((e) => e.$1), [
+        'wallet_changed',
+        'wallet_changed',
+        'insufficient_cowries',
+      ]);
+      expect(events[1].$2['amount'], -10);
+      expect(events.last.$2['balance'], 15);
+      expect(events.toString(), isNot(contains('private')));
+    },
+  );
 
   test('adds and spends Cowries without allowing negative balances', () async {
     final storage = await _storage({});

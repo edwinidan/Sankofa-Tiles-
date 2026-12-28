@@ -5,7 +5,11 @@ import 'features/reminders/reminder_lifecycle.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/settings_provider.dart';
+import 'providers/game_provider.dart';
+import 'widgets/menu/menu_motion.dart';
 import 'features/entry_flow/entry_flow_director.dart';
+import 'features/entry_flow/age_survey.dart';
+import 'providers/admob_provider.dart';
 
 class SankofaTilesApp extends ConsumerStatefulWidget {
   const SankofaTilesApp({super.key});
@@ -44,7 +48,25 @@ class _SankofaTilesAppState extends ConsumerState<SankofaTilesApp> {
         router: _router,
         child: EntryFlowDirector(
           storage: storage,
-          child: child ?? const SizedBox.shrink(),
+          onReady: () async {
+            if (storage.ageResponse == null) {
+              final overlay =
+                  _router.routerDelegate.navigatorKey.currentState!.overlay!;
+              await showAgeSurvey(overlay.context, storage);
+            }
+            if (mounted) {
+              ref
+                  .read(adMobServiceProvider)
+                  .applySurveyPolicy(restricted: storage.restricted);
+            }
+          },
+          child: NotificationListener<GameMenuTap>(
+            onNotification: (_) {
+              ref.read(audioServiceProvider).playMenuTap();
+              return true;
+            },
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );

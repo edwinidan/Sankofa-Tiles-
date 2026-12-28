@@ -62,7 +62,7 @@ class ChapterCompleteScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      chapter.title,
+                      chapter.destination,
                       style: AppTextStyles.archiveTitleLarge.copyWith(
                         color: SankofaGameTheme.mutedGold,
                       ),
@@ -95,7 +95,7 @@ class ChapterCompleteScreen extends ConsumerWidget {
                     if (!campaignComplete) ...[
                       const SizedBox(height: 10),
                       Text(
-                        'Next: ${chapterForLevel(nextLevelId!).title}',
+                        'Next: ${chapterForLevel(nextLevelId!).destination}',
                         style: AppTextStyles.archiveBodyMedium.copyWith(
                           color: SankofaGameTheme.mutedGold,
                         ),

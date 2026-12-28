@@ -21,6 +21,7 @@ import '../../core/utils/audio_service.dart';
 import '../../core/utils/haptic_service.dart';
 import '../../models/game_launch_config.dart';
 import '../../models/game_state.dart';
+import '../../models/win_streak.dart';
 import '../../providers/economy_provider.dart';
 import '../../providers/game_provider.dart';
 import '../../providers/monetization_provider.dart';
@@ -35,6 +36,7 @@ import '../../widgets/tile_back.dart';
 import '../preview/tile_preview_screen.dart';
 
 part 'unlock_reveal.dart';
+part 'win_celebration.dart';
 
 class ResultScreen extends ConsumerStatefulWidget {
   final GameState gameState;
@@ -75,6 +77,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
   late Animation<double> _fadeAnim;
   late final AudioService _audioService;
   int _stars = 0;
+  WinStreak? _streak;
+  bool _newComboRecord = false;
+  bool _newDay = false;
   bool _resultHandled = false;
   bool _unlockRevealInProgress = false;
   bool _skipUnlockReveals = false;
@@ -131,17 +136,19 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
 
     _stars = starsForCompletedLevel(widget.gameState, level);
     if (widget.launchConfig.isDeveloperTest) return;
+    final storage = ref.read(storageServiceProvider);
+    final previous = storage.winStreak;
+    final current = previous.afterWin(
+      DateTime.now(),
+      widget.gameState.bestStreak,
+    );
+    _streak = current;
+    _newDay = current.lastDay != previous.lastDay;
+    _newComboRecord =
+        previous.bestCombo > 0 && current.bestCombo > previous.bestCombo;
     final progress = ref.read(progressProvider);
     final previousStars = progress.getStars(widget.gameState.levelId);
     final wasCompleted = progress.isLevelCompleted(widget.gameState.levelId);
-
-    AnalyticsService.logLevelCompleted(
-      widget.gameState.levelId,
-      widget.gameState.difficulty.name,
-      widget.gameState.score,
-      _stars,
-      widget.gameState.secondsElapsed,
-    );
 
     final rewardSummary = await ref
         .read(economyProvider.notifier)
@@ -159,7 +166,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
           _stars,
         );
 
-    final storage = ref.read(storageServiceProvider);
+    await storage.saveWinStreak(current);
     _isFirstSessionCompletion = !storage.isFirstSessionCompleted();
     _tutorialActiveAtCompletion = !storage.isTutorialComplete();
 
@@ -297,10 +304,11 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final padding = isWin
-                        ? const EdgeInsets.fromLTRB(16, 8, 16, 12)
+                        ? const EdgeInsets.fromLTRB(16, 6, 16, 6)
                         : const EdgeInsets.fromLTRB(16, 16, 16, 24);
                     return SingleChildScrollView(
                       padding: padding,
+                      clipBehavior: Clip.none,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
                           minHeight: constraints.maxHeight > padding.vertical
@@ -315,6 +323,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
                                 ? _WinContent(
                                     gameState: widget.gameState,
                                     stars: _stars,
+                                    streak: _streak,
+                                    newDay: _newDay,
+                                    newRecord: _newComboRecord,
                                     animation: _controller,
                                     availableHeight: constraints.maxHeight,
                                     rewardSummary: _rewardSummary,
@@ -365,6 +376,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
             '/game/$nextLevelId',
             extra: GameLaunchConfig(
               levelId: nextLevelId,
+              entryPath: 'next',
               launchMode: GameLaunchMode.normalProgression,
             ),
           );
@@ -471,12 +483,17 @@ class _WinContent extends StatelessWidget {
     required this.stars,
     required this.availableHeight,
     required this.rewardSummary,
+    required this.streak,
+    required this.newDay,
+    required this.newRecord,
     required this.celebrateWithHaptics,
   });
   final GameState gameState;
   final int stars;
   final double availableHeight;
   final RewardGrantSummary? rewardSummary;
+  final WinStreak? streak;
+  final bool newRecord, newDay;
   final bool celebrateWithHaptics;
   final Animation<double> animation;
 
@@ -496,15 +513,25 @@ class _WinContent extends StatelessWidget {
       ('Combo', combo, 'Best matching streak'),
     ];
     final reward = rewardSummary;
-    final compact = availableHeight < 560;
-    final tight = availableHeight < 455;
+    final compact = availableHeight < 610;
+    final tight = availableHeight < 485;
     final statLabel = TextStyle(
-      fontSize: compact ? 19 : 22,
+      fontSize: tight
+          ? 15
+          : compact
+          ? 19
+          : 22,
       height: 1.08,
       color: Colors.white,
       fontWeight: FontWeight.w900,
     );
-    final gap = SizedBox(height: compact ? 12 : 28);
+    final gap = SizedBox(
+      height: tight
+          ? 3
+          : compact
+          ? 9
+          : 15,
+    );
     const label = TextStyle(
       fontSize: 16,
       color: Colors.white,
@@ -522,16 +549,25 @@ class _WinContent extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        _VictoryEmblem(
+          animation: animation,
+          height: tight
+              ? 45
+              : compact
+              ? 82
+              : 115,
+          levelId: gameState.levelId,
+        ),
         _CelebrationStars(
           maxSize: tight
-              ? 66
+              ? 50
               : compact
-              ? 76
-              : 92,
+              ? 69
+              : 85,
           stars: stars,
           celebrateWithHaptics: celebrateWithHaptics,
         ),
-        SizedBox(height: compact ? 4 : 12),
+        SizedBox(height: compact ? 4 : 9),
         _VictoryPop(
           animation: animation,
           start: .18,
@@ -578,7 +614,11 @@ class _WinContent extends StatelessWidget {
                               child: Text(stats[i].$1, style: statLabel),
                             ),
                             SizedBox(
-                              height: compact ? 36 : 43,
+                              height: tight
+                                  ? 30
+                                  : compact
+                                  ? 36
+                                  : 43,
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 3,
@@ -596,7 +636,11 @@ class _WinContent extends StatelessWidget {
                                       child: Text(
                                         stats[i].$2(t),
                                         style: gold.copyWith(
-                                          fontSize: compact ? 32 : 38,
+                                          fontSize: tight
+                                              ? 26
+                                              : compact
+                                              ? 32
+                                              : 38,
                                           letterSpacing: -1.1,
                                           fontFeatures: const [
                                             ui.FontFeature.tabularFigures(),
@@ -618,11 +662,24 @@ class _WinContent extends StatelessWidget {
             ),
           ),
         ),
+        if (newRecord)
+          _VictoryPop(
+            animation: animation,
+            start: .51,
+            end: .63,
+            child: const _RecordTag(),
+          ),
         gap,
         _ScoreCounter(
           animation: animation,
           score: gameState.score,
-          style: gold.copyWith(fontSize: compact ? 48 : 64),
+          style: gold.copyWith(
+            fontSize: tight
+                ? 32
+                : compact
+                ? 50
+                : 62,
+          ),
           labelStyle: statLabel,
         ),
         if (!tight)
@@ -638,6 +695,15 @@ class _WinContent extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
           ),
+        if (streak != null) ...[
+          gap,
+          _DayRibbon(
+            streak: streak!,
+            animation: animation,
+            newDay: newDay,
+            tight: tight,
+          ),
+        ],
         gap,
         if (reward != null)
           _VictoryPop(
@@ -653,7 +719,7 @@ class _WinContent extends StatelessWidget {
                     iconSize: tight ? 23 : 30,
                     style: tight ? gold.copyWith(fontSize: 21) : gold,
                   ),
-                if (!tight && reward.unlockedSymbols.isNotEmpty)
+                if (reward.unlockedSymbols.isNotEmpty)
                   Text(
                     reward.unlockedSymbols.length == 1
                         ? 'New symbol added to Collection'
@@ -838,7 +904,7 @@ class _CelebrationStarsState extends ConsumerState<_CelebrationStars>
   @override
   Widget build(BuildContext context) {
     final availableWidth = MediaQuery.sizeOf(context).width;
-    final starSize = (availableWidth * .22).clamp(60.0, widget.maxSize);
+    final starSize = (availableWidth * .22).clamp(48.0, widget.maxSize);
 
     return Semantics(
       key: const ValueKey('result-stars'),
@@ -1065,6 +1131,7 @@ class _DoubleCowriesReward extends ConsumerStatefulWidget {
 }
 
 class _DoubleCowriesRewardState extends ConsumerState<_DoubleCowriesReward> {
+  bool _offerReported = false;
   bool _loading = false;
   bool _rewardGranted = false;
 
@@ -1083,6 +1150,16 @@ class _DoubleCowriesRewardState extends ConsumerState<_DoubleCowriesReward> {
         );
     final canRequest = availability.canRequest && !_rewardGranted && !_loading;
     final doubledReward = widget.cowries * 2;
+    if (!_offerReported && canRequest) {
+      _offerReported = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          AnalyticsService.offerShown(
+            RewardedPlacement.doubleCompletionCowries.name,
+          );
+        }
+      });
+    }
     final label = _loading
         ? 'LOADING REWARDED VIDEO…'
         : canRequest
@@ -1246,15 +1323,11 @@ class _LoseContent extends StatelessWidget {
   final GameState gameState;
   final GameLaunchConfig launchConfig;
 
-  const _LoseContent({
-    required this.gameState,
-    required this.launchConfig,
-  });
+  const _LoseContent({required this.gameState, required this.launchConfig});
 
   @override
   Widget build(BuildContext context) {
-    final pairsMatched =
-        gameState.tiles.where((tile) => tile.isMatched).length ~/ 2;
+    final pairsMatched = gameState.tiles.length ~/ 2 - gameState.remainingPairs;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
@@ -1264,14 +1337,11 @@ class _LoseContent extends StatelessWidget {
         children: [
           const Text(
             '◌',
-            style: TextStyle(
-              fontSize: 58,
-              color: SankofaGameTheme.mutedGold,
-            ),
+            style: TextStyle(fontSize: 58, color: SankofaGameTheme.mutedGold),
           ),
           const SizedBox(height: 12),
           Text(
-            'No More Moves',
+            gameState.trayFull ? 'Tray Full' : 'No More Moves',
             style: AppTextStyles.archiveDisplayMedium.copyWith(
               color: SankofaGameTheme.darkText,
             ),
@@ -1293,16 +1363,8 @@ class _LoseContent extends StatelessWidget {
           const SizedBox(height: 20),
           const AdinkraDivider(),
           const SizedBox(height: 18),
-          _ScoreRow(
-            label: 'Score reached',
-            value: '',
-            score: gameState.score,
-          ),
-          _ScoreRow(
-            label: 'Pairs matched',
-            value: '',
-            score: pairsMatched,
-          ),
+          _ScoreRow(label: 'Score reached', value: '', score: gameState.score),
+          _ScoreRow(label: 'Pairs matched', value: '', score: pairsMatched),
           const SizedBox(height: 22),
           if (!launchConfig.isDeveloperTest) ...[
             _RetryAssistReward(gameState: gameState),
@@ -1323,6 +1385,7 @@ class _LoseContent extends StatelessWidget {
                   '/game/${gameState.levelId}',
                   extra: GameLaunchConfig(
                     levelId: gameState.levelId,
+                    entryPath: 'retry',
                     launchMode: GameLaunchMode.normalProgression,
                   ),
                 );
@@ -1345,6 +1408,7 @@ class _RetryAssistReward extends ConsumerStatefulWidget {
 }
 
 class _RetryAssistRewardState extends ConsumerState<_RetryAssistReward> {
+  bool _offerReported = false;
   bool _isLoading = false;
   bool _rewardGranted = false;
   bool _adUnavailable = false;
@@ -1352,17 +1416,29 @@ class _RetryAssistRewardState extends ConsumerState<_RetryAssistReward> {
   @override
   Widget build(BuildContext context) {
     final claimKey = _retryAssistanceClaimKey(widget.gameState);
-    final availability =
-        ref.read(monetizationProvider.notifier).rewardedAdAvailability(
-              RewardedPlacement.retryAssistance,
-              claimKey: claimKey,
-            );
+    final availability = ref
+        .read(monetizationProvider.notifier)
+        .rewardedAdAvailability(
+          RewardedPlacement.retryAssistance,
+          claimKey: claimKey,
+        );
     final canRequest = availability.canRequest && !_rewardGranted;
+    if (!_offerReported && canRequest) {
+      _offerReported = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          AnalyticsService.offerShown(RewardedPlacement.retryAssistance.name);
+        }
+      });
+    }
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: SankofaGameTheme.darkPanelDecoration(context.skin, emphasized: true),
+      decoration: SankofaGameTheme.darkPanelDecoration(
+        context.skin,
+        emphasized: true,
+      ),
       child: Column(
         children: [
           Text(
@@ -1385,15 +1461,15 @@ class _RetryAssistRewardState extends ConsumerState<_RetryAssistReward> {
             label: _isLoading
                 ? 'LOADING…'
                 : _adUnavailable
-                    ? 'AD UNAVAILABLE'
-                    : canRequest
-                        ? 'WATCH AD & RETRY'
-                        : 'ALREADY CLAIMED',
+                ? 'AD UNAVAILABLE'
+                : canRequest
+                ? 'WATCH AD & RETRY'
+                : 'ALREADY CLAIMED',
             icon: _isLoading
                 ? Icons.hourglass_top
                 : canRequest && !_adUnavailable
-                    ? Icons.ondemand_video_outlined
-                    : Icons.check,
+                ? Icons.ondemand_video_outlined
+                : Icons.check,
             width: double.infinity,
             onTap: canRequest && !_isLoading && !_adUnavailable
                 ? () => _onTap(claimKey)
@@ -1410,11 +1486,12 @@ class _RetryAssistRewardState extends ConsumerState<_RetryAssistReward> {
 
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
-    final result =
-        await ref.read(monetizationProvider.notifier).completeRewardedAd(
-              placement: RewardedPlacement.retryAssistance,
-              claimKey: claimKey,
-            );
+    final result = await ref
+        .read(monetizationProvider.notifier)
+        .completeRewardedAd(
+          placement: RewardedPlacement.retryAssistance,
+          claimKey: claimKey,
+        );
 
     if (!mounted) return;
 
@@ -1425,18 +1502,18 @@ class _RetryAssistRewardState extends ConsumerState<_RetryAssistReward> {
         '/game/${widget.gameState.levelId}',
         extra: GameLaunchConfig(
           levelId: widget.gameState.levelId,
+          entryPath: 'retry_assisted',
           launchMode: GameLaunchMode.normalProgression,
         ),
       );
     } else {
       setState(() {
         _isLoading = false;
-        _adUnavailable = result.status != PurchaseStatus.unavailable &&
+        _adUnavailable =
+            result.status != PurchaseStatus.unavailable &&
             result.status != PurchaseStatus.loading;
       });
-      messenger.showSnackBar(
-        SnackBar(content: Text(result.message)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(result.message)));
     }
   }
 }
@@ -1473,11 +1550,13 @@ class _ResultActions extends StatelessWidget {
                 label: 'REPLAY',
                 icon: Icons.refresh,
                 small: true,
-                onTap: () => context.go('/game/$levelId',
-                    extra: GameLaunchConfig(
-                      levelId: levelId,
-                      launchMode: GameLaunchMode.normalProgression,
-                    )),
+                onTap: () => context.go(
+                  '/game/$levelId',
+                  extra: GameLaunchConfig(
+                    levelId: levelId,
+                    launchMode: GameLaunchMode.normalProgression,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 10),

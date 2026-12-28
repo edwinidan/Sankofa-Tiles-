@@ -4,17 +4,19 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../monetization/monetization_models.dart';
 import '../utils/crash_reporting_service.dart';
+import '../utils/analytics_service.dart';
 import 'ad_ids.dart';
 import 'consent_service.dart';
 
 class AdMobService {
   static final AdMobService shared = AdMobService(
     consentService: ConsentService.shared,
+    waitForSurvey: true,
   );
 
-  AdMobService({
-    ConsentService? consentService,
-  }) : _consentService = consentService ?? ConsentService();
+  AdMobService({ConsentService? consentService, bool waitForSurvey = false})
+    : _allowed = !waitForSurvey,
+      _consentService = consentService ?? ConsentService();
 
   final ConsentService _consentService;
   Future<bool>? _initializeFuture;
@@ -24,7 +26,23 @@ class AdMobService {
   final Map<InterstitialPlacement, Future<void>> _interstitialLoadFutures = {};
   static const Duration _interstitialMaxCacheAge = Duration(minutes: 55);
 
+  bool _allowed;
+
+  void applySurveyPolicy({required bool restricted}) {
+    _allowed = !restricted;
+    if (_allowed) {
+      unawaited(initialize());
+    } else {
+      for (final ad in _interstitialAds.values) {
+        ad.dispose();
+      }
+      _interstitialAds.clear();
+      _interstitialLoadedAt.clear();
+    }
+  }
+
   Future<bool> initialize() {
+    if (!_allowed) return Future.value(false);
     if (_initializeFuture != null) return _initializeFuture!;
     _initializeFuture = _initialize();
     return _initializeFuture!;
@@ -36,13 +54,15 @@ class AdMobService {
     }
 
     final canRequestAds = await _consentService.gatherConsent();
-    if (!canRequestAds) return false;
+    if (!canRequestAds || !_allowed) return false;
 
     try {
       await MobileAds.instance.initialize();
+      if (!_allowed) return false;
       _initialized = true;
       unawaited(
-          preloadInterstitialAd(InterstitialPlacement.afterCompletedLevels));
+        preloadInterstitialAd(InterstitialPlacement.afterCompletedLevels),
+      );
       return true;
     } catch (error, stackTrace) {
       CrashReportingService.recordNonFatal(
@@ -60,9 +80,34 @@ class AdMobService {
     await _loadInterstitialAd(placement, adUnitId);
   }
 
-  Future<bool> showRewardedAd(RewardedPlacement placement) async {
+  OnPaidEventCallback _paid(String placement, String id, String format) =>
+      (_, micros, precision, currency) => AnalyticsService.adEvent(
+        'ad_paid_value',
+        placement,
+        id,
+        format: format,
+        micros: micros.round(),
+        precision: precision.name,
+        currency: currency,
+      );
+
+  Future<bool> showRewardedAd(
+    RewardedPlacement placement, {
+    required String requestId,
+  }) async {
+    void track(String event, {String? reason, int? code}) =>
+        AnalyticsService.adEvent(
+          event,
+          placement.name,
+          requestId,
+          reason: reason,
+          code: code,
+        );
     final adUnitId = AdIds.rewardedAdUnitId(placement);
-    if (adUnitId == null || !await initialize()) return false;
+    if (adUnitId == null || !await initialize()) {
+      track('rewarded_ad_error', reason: 'unavailable');
+      return false;
+    }
 
     final loaded = Completer<RewardedAd?>();
     try {
@@ -72,6 +117,7 @@ class AdMobService {
         rewardedAdLoadCallback: RewardedAdLoadCallback(
           onAdLoaded: loaded.complete,
           onAdFailedToLoad: (error) {
+            track('rewarded_ad_error', reason: 'load', code: error.code);
             CrashReportingService.recordNonFatal(
               Exception('Rewarded ad failed to load: ${error.code}'),
               StackTrace.current,
@@ -92,15 +138,23 @@ class AdMobService {
 
     final ad = await loaded.future;
     if (ad == null) return false;
+    if (!_allowed) {
+      ad.dispose();
+      return false;
+    }
 
     final completed = Completer<bool>();
     var earnedReward = false;
+    ad.onPaidEvent = _paid(placement.name, requestId, 'rewarded');
     ad.fullScreenContentCallback = FullScreenContentCallback<RewardedAd>(
+      onAdImpression: (_) => track('ad_displayed'),
       onAdDismissedFullScreenContent: (ad) {
+        track('rewarded_ad_closed', reason: earnedReward ? 'earned' : 'early');
         ad.dispose();
         if (!completed.isCompleted) completed.complete(earnedReward);
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
+        track('rewarded_ad_error', reason: 'show', code: error.code);
         ad.dispose();
         CrashReportingService.recordNonFatal(
           Exception('Rewarded ad failed to show: ${error.code}'),
@@ -114,6 +168,7 @@ class AdMobService {
     try {
       await ad.show(
         onUserEarnedReward: (_, __) {
+          if (!earnedReward) track('reward_earned');
           earnedReward = true;
         },
       );
@@ -132,6 +187,7 @@ class AdMobService {
   Future<bool> showInterstitialAd(InterstitialPlacement placement) async {
     final adUnitId = AdIds.interstitialAdUnitId(placement);
     if (adUnitId == null) return false;
+    if (!_allowed) return false;
     if (!_initialized) {
       unawaited(initialize());
       return false;
@@ -144,7 +200,15 @@ class AdMobService {
     }
 
     final completed = Completer<bool>();
+    final id = AnalyticsService.newId();
+    ad.onPaidEvent = _paid(placement.name, id, 'interstitial');
     ad.fullScreenContentCallback = FullScreenContentCallback<InterstitialAd>(
+      onAdImpression: (_) => AnalyticsService.adEvent(
+        'ad_displayed',
+        placement.name,
+        id,
+        format: 'interstitial',
+      ),
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
         unawaited(_loadInterstitialAd(placement, adUnitId));
@@ -185,13 +249,22 @@ class AdMobService {
     if (adUnitId == null || width <= 0 || !await initialize()) return null;
 
     final size = await _anchoredAdaptiveBannerSize(width);
+    if (!_allowed) return null;
     final loaded = Completer<BannerAd?>();
+    final id = AnalyticsService.newId();
     late final BannerAd ad;
     ad = BannerAd(
       adUnitId: adUnitId,
       size: size,
       request: const AdRequest(),
       listener: BannerAdListener(
+        onPaidEvent: _paid(placement.name, id, 'banner'),
+        onAdImpression: (_) => AnalyticsService.adEvent(
+          'ad_displayed',
+          placement.name,
+          id,
+          format: 'banner',
+        ),
         onAdLoaded: (loadedAd) {
           if (!loaded.isCompleted) loaded.complete(loadedAd as BannerAd);
         },
@@ -245,6 +318,7 @@ class AdMobService {
     InterstitialPlacement placement,
     String adUnitId,
   ) {
+    if (!_allowed) return Future.value();
     final existing = _interstitialLoadFutures[placement];
     if (existing != null) return existing;
     final current = _loadInterstitialAdOnce(placement, adUnitId);
@@ -300,6 +374,10 @@ class AdMobService {
 
     final ad = await loaded.future;
     if (ad == null) return;
+    if (!_allowed) {
+      ad.dispose();
+      return;
+    }
     _interstitialAds[placement]?.dispose();
     _interstitialAds[placement] = ad;
     _interstitialLoadedAt[placement] = DateTime.now();

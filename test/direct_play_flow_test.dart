@@ -16,6 +16,7 @@ import 'package:sankofa_tiles/screens/game/game_screen.dart';
 import 'package:sankofa_tiles/screens/game/widgets/tile_widget.dart';
 import 'package:sankofa_tiles/screens/home/home_screen.dart';
 import 'package:sankofa_tiles/screens/pre_level/pre_level_screen.dart';
+import 'package:sankofa_tiles/widgets/menu/menu_motion.dart';
 
 class _SilentAudio extends AudioService {
   _SilentAudio() : super(sound: false, music: false);
@@ -50,6 +51,7 @@ Future<_Harness> _mount(
   WidgetTester tester,
   StorageService storage, {
   String route = '/',
+  VoidCallback? menuTap,
 }) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -63,7 +65,13 @@ Future<_Harness> _mount(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(routerConfig: router),
+      child: NotificationListener<GameMenuTap>(
+        onNotification: (_) {
+          menuTap?.call();
+          return true;
+        },
+        child: MaterialApp.router(routerConfig: router),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -90,11 +98,17 @@ void main() {
     testWidgets(
       'Journey launches selected level $id and blocks locked levels',
       (tester) async {
-        final app = await _mount(tester, await _storage());
+        var taps = 0;
+        final app = await _mount(tester, await _storage(), menuTap: () => taps++);
         await _tap(tester, find.text('Journey'));
+        expect(taps, 1);
+        await _tap(tester, find.text('View Levels'));
+        final beforeLockedTap = taps;
         await _tap(tester, find.text('10'));
+        expect(taps, beforeLockedTap);
         expect(find.byType(GameScreen), findsNothing);
         await _tap(tester, find.text('$id'));
+        expect(taps, beforeLockedTap + 1);
         expect(app.container.read(gameProvider).levelId, id);
         expect(
           tester
@@ -160,6 +174,7 @@ void main() {
       );
       expect(find.text('Classic'), findsNothing);
       expect(find.text('Relaxed'), findsNothing);
+      await _tap(tester, find.text('View Levels'));
       await _tap(tester, find.text('2'));
       expect(tester.widget<GameScreen>(find.byType(GameScreen)).levelId, 2);
       expect(

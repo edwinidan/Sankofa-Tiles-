@@ -71,7 +71,7 @@ class _TutorialScreenState extends ConsumerState<TutorialScreen> {
     final after = _controller.game;
     final slot = before.tray.indexWhere((t) => t.def.id == tile.def.id);
     HapticService.tilePress(ref.read(settingsProvider).hapticIntensity);
-    ref.read(audioServiceProvider).playTileTap();
+    ref.read(audioServiceProvider).playTileTap(tile.def);
     setState(() {
       _flight = TrayFlight(
         tile,
@@ -95,7 +95,7 @@ class _TutorialScreenState extends ConsumerState<TutorialScreen> {
       return;
     }
     setState(() => _arrived = true);
-    ref.read(audioServiceProvider).playMatch();
+    ref.read(audioServiceProvider).playMatch(_controller.game.currentStreak);
     HapticService.sequence(ref.read(settingsProvider).hapticIntensity, [0, 80]);
   }
 
@@ -322,6 +322,7 @@ class TutorialBoard extends StatelessWidget {
                     height: h,
                     child: _LayerEntrance(
                       layer: tile.layer,
+                      onEnd: !dealt && tile == target ? onDealt : null,
                       reduced: reducedMotion,
                       child: Builder(
                         builder: (ctx) {
@@ -355,8 +356,12 @@ class TutorialBoard extends StatelessWidget {
                                   width: w,
                                   height: h,
                                   isAvailable: controller.isFree(tile),
-                                  isIdleHint: tile == raised,
-                                  selectionOutline: const Color(0xff74ff48),
+                                  isHinted: tile == raised && !reducedMotion,
+                                  hintOverlay: active
+                                      ? TutorialPointer(
+                                          reducedMotion: reducedMotion,
+                                        )
+                                      : null,
                                   forceHideName: true,
                                   showSuitCode: false,
                                 ),
@@ -364,31 +369,6 @@ class TutorialBoard extends StatelessWidget {
                             ),
                           );
                         },
-                      ),
-                    ),
-                  ),
-                if (target != null)
-                  AnimatedPositioned(
-                    duration: reducedMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 260),
-                    curve: Curves.easeInOut,
-                    left: position(target).dx,
-                    top: position(target).dy,
-                    width: w,
-                    height: h,
-                    child: IgnorePointer(
-                      child: AnimatedOpacity(
-                        opacity: busy ? .25 : 1,
-                        duration: reducedMotion
-                            ? Duration.zero
-                            : const Duration(milliseconds: 120),
-                        child: _LayerEntrance(
-                          layer: 1,
-                          onEnd: dealt ? null : onDealt,
-                          reduced: reducedMotion,
-                          child: TutorialPointer(reducedMotion: reducedMotion),
-                        ),
                       ),
                     ),
                   ),

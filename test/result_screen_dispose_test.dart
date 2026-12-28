@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sankofa_tiles/core/utils/audio_service.dart';
@@ -228,10 +229,58 @@ class _RecordingStorage extends StorageService {
 }
 
 void main() {
-  testWidgets('disposing ResultScreen does not access a disposed ref',
+  for (final developer in [true, false]) {
+    testWidgets(
+      '${developer ? 'Developer wins' : 'Losses'} leave win streaks untouched',
       (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final storage = _RecordingStorage();
+        await storage.init();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              audioServiceProvider.overrideWithValue(_RecordingAudioService()),
+              storageServiceProvider.overrideWithValue(storage),
+              progressProvider.overrideWithValue(ProgressService(storage)),
+            ],
+            child: MaterialApp(
+              home: ResultScreen(
+                gameState: GameState(
+                  tiles: const [],
+                  status: developer ? GameStatus.won : GameStatus.lost,
+                  difficulty: DifficultyMode.relaxed,
+                  score: 450,
+                  moves: 8,
+                  hintsUsed: 0,
+                  secondsElapsed: 18,
+                  levelId: 1,
+                  bestStreak: 4,
+                ),
+                launchConfig: GameLaunchConfig(
+                  levelId: 1,
+                  launchMode: developer
+                      ? GameLaunchMode.developerTest
+                      : GameLaunchMode.normalProgression,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 3));
+        expect(storage.saveCalls, 0);
+        expect(storage.winStreak.days, 0);
+        expect(storage.winStreak.bestCombo, 0);
+        expect(find.textContaining('day streak'), findsNothing);
+      },
+    );
+  }
+  testWidgets('disposing ResultScreen does not access a disposed ref', (
+    tester,
+  ) async {
     final audio = _RecordingAudioService();
+    SharedPreferences.setMockInitialValues({});
     final storage = _RecordingStorage();
+    await storage.init();
     const gameState = GameState(
       tiles: [],
       status: GameStatus.won,

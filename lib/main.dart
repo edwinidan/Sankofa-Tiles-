@@ -9,6 +9,7 @@ import 'core/utils/analytics_service.dart';
 import 'core/utils/crash_reporting_service.dart';
 
 void main() async {
+  AnalyticsService.startup.start();
   WidgetsFlutterBinding.ensureInitialized();
 
   try {

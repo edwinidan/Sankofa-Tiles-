@@ -130,7 +130,6 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                 onBuy: busy
                     ? null
                     : () => _run((store) async {
-                        store.viewProduct(product.id);
                         return (await store.purchaseProduct(
                           product.id,
                         )).message;
@@ -203,9 +202,7 @@ class _Tabs extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 5),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(14),
-                    gradient: selected == section
-                        ? context.skin.surface
-                        : null,
+                    gradient: selected == section ? context.skin.surface : null,
                     color: selected == section ? null : GameMenuTheme.cream,
                     border: Border.all(
                       color: section == selected

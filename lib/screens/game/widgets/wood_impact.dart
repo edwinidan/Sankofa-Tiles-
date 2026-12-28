@@ -17,7 +17,9 @@ class WoodImpact extends StatefulWidget {
     required this.seed,
     required this.style,
     this.finalPair = false,
+    this.streak = 1,
   });
+  final int streak;
   final Offset center;
   final Size tileSize;
   final String? assetPath;
@@ -76,6 +78,7 @@ class _WoodImpactState extends State<WoodImpact>
         texture?.image,
         widget.style,
         widget.finalPair,
+        widget.streak,
       ),
     ),
   );
@@ -149,8 +152,10 @@ class _ImpactPainter extends CustomPainter {
     this.texture,
     this.style,
     this.finalPair,
+    this.streak,
   ) : super(repaint: clock);
   final Animation<double> clock;
+  final int streak;
   final Offset center;
   final Size tileSize;
   final _Debris debris;
@@ -245,7 +250,8 @@ class _ImpactPainter extends CustomPainter {
             texture!.width.toDouble(),
             texture!.height.toDouble(),
           );
-    final gravity = Offset(0, 6.4 * t * t);
+    final energy = finalPair ? 1.0 : (streak / 20).clamp(0.0, 1.0);
+    final gravity = Offset(0, (6.4 + 3.4 * energy) * t * t);
     final flight = t * (1.55 - .55 * t);
     for (final chip in debris.chips) {
       final fade = ((chip.life - t) / .32).clamp(0.0, 1.0);
@@ -253,7 +259,11 @@ class _ImpactPainter extends CustomPainter {
       final angle = chip.roll * t;
       final roll = cos(angle);
       final scale = (1.13 - .29 * t) * sqrt(fade);
-      final pos = chip.center + chip.velocity * flight + gravity;
+      final pos =
+          chip.center +
+          chip.velocity * flight +
+          gravity +
+          Offset(chip.velocity.dx.sign * energy * 1.55 * t, 0);
       final tilt = .26 + .74 * roll.abs();
       canvas.save();
       canvas.translate(w * pos.dx, w * pos.dy);
@@ -325,11 +335,13 @@ class _ImpactPainter extends CustomPainter {
     for (final (i, fleck) in debris.flecks.indexed) {
       final fade = ((1 - t - fleck.size * 3) * 2.4).clamp(0.0, 1.0);
       if (fade <= 0) continue;
-      final pos = (fleck.velocity * flight + gravity) * w;
+      final pos =
+          (fleck.velocity * flight + gravity) * w +
+          Offset(fleck.velocity.dx.sign * energy * 72 * t, 0);
       final radius = w * fleck.size;
       if (i % 4 == 0) {
         final pulse = .5 + .5 * sin(19 * t + fleck.phase * 2);
-        final r = radius * (1.4 + 3.6 * pulse);
+        final r = radius * (1.4 + (3.6 + energy * 2) * pulse);
         paint.color = material.rim.withValues(alpha: fade * pulse);
         canvas.drawOval(
           Rect.fromCenter(center: pos, width: r * 2, height: r * .35),
@@ -394,6 +406,7 @@ class _ImpactPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ImpactPainter old) =>
+      old.streak != streak ||
       old.finalPair != finalPair ||
       old.style != style ||
       old.clock != clock ||

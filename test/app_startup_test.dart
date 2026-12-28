@@ -98,6 +98,14 @@ void main() {
       find.byKey(const ValueKey('entry-flow-overlay')),
     );
     await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Help us make Adinkra Tiles even better by sharing your age group.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Prefer not to say'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Level 1'));
     await _pumpUntilFound(tester, find.text('LEVEL 0'));
 

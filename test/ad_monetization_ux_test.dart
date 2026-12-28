@@ -1,3 +1,4 @@
+import 'package:sankofa_tiles/core/utils/analytics_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -40,7 +41,8 @@ class _FakeAdMobService extends AdMobService {
   Future<void> preloadInterstitialAd(InterstitialPlacement placement) async {}
 
   @override
-  Future<bool> showRewardedAd(RewardedPlacement placement) async {
+  Future<bool> showRewardedAd(RewardedPlacement placement,
+      {required String requestId}) async {
     rewardedPlacements.add(placement);
     final completer = rewardedCompleter;
     if (completer != null) return completer.future;
@@ -496,6 +498,11 @@ void main() {
     });
 
     testWidgets('confirming the Hint dialog requests freeHint', (tester) async {
+      final events = <String, List<Object?>>{};
+      AnalyticsService.observer = (name, params) {
+        (events[name] ??= []).add(params['request_id']);
+      };
+      addTearDown(() => AnalyticsService.observer = null);
       final storage = _MemoryStorage();
       final ads = _FakeAdMobService();
       final container = await _pumpDock(tester, storage: storage, ads: ads);
@@ -508,6 +515,9 @@ void main() {
 
       expect(ads.rewardedPlacements, [RewardedPlacement.freeHint]);
       expect(container.read(gameProvider).hintsUsed, 1);
+      expect(events['reward_offer_shown'], hasLength(1));
+      expect(events['rewarded_ad_requested'], hasLength(1));
+      expect(events['reward_granted'], events['rewarded_ad_requested']);
       await tester.pump(const Duration(seconds: 2));
     });
 
