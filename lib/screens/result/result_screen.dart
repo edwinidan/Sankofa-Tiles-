@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/constants/level_challenge.dart';
 import '../../core/constants/level_data.dart';
 import '../../core/constants/tile_data.dart';
 import '../../core/constants/tile_unlock_data.dart';
@@ -32,6 +33,7 @@ import '../../widgets/cowrie_icon.dart';
 import '../../widgets/kente_button.dart';
 import '../../widgets/menu/menu_buttons.dart';
 import '../../widgets/sankofa_background.dart';
+import '../../widgets/symbol_story.dart';
 import '../../widgets/tile_back.dart';
 import '../preview/tile_preview_screen.dart';
 
@@ -363,6 +365,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen>
       final finalLevel = gameState.levelId >= kLevels.last.id;
       actions = GamePrimaryButton(
         label: finalLevel ? 'FINISH' : 'NEXT LEVEL',
+        detail: finalLevel
+            ? null
+            : LevelChallenge.preview(gameState.levelId + 1),
         showGoldRim: finalLevel,
         icon: finalLevel ? Icons.auto_awesome : Icons.arrow_forward_rounded,
         onPressed: () => _continueAfterInterstitial(() {
@@ -718,6 +723,12 @@ class _WinContent extends StatelessWidget {
                     prefix: '+',
                     iconSize: tight ? 23 : 30,
                     style: tight ? gold.copyWith(fontSize: 21) : gold,
+                  ),
+                if (reward.streakBonus > 0)
+                  Text(
+                    'Includes ${reward.streakBonus} for 5 wins in a row',
+                    style: label.copyWith(fontSize: 13),
+                    textAlign: TextAlign.center,
                   ),
                 if (reward.unlockedSymbols.isNotEmpty)
                   Text(

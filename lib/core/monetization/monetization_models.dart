@@ -17,7 +17,7 @@ enum ShopSection {
 extension ShopSectionLabel on ShopSection {
   String get label => switch (this) {
         ShopSection.featured => 'Featured',
-        ShopSection.boosters => 'Boosters',
+        ShopSection.boosters => 'Power-Ups',
         ShopSection.cowries => 'Cowries',
         ShopSection.cosmetics => 'Cosmetics',
         ShopSection.removeAds => 'Remove Ads',

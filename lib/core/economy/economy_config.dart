@@ -1,11 +1,31 @@
+import '../constants/level_challenge.dart';
 import 'economy_models.dart';
 
 class EconomyConfig {
   const EconomyConfig._();
 
-  static const firstClearCowries = 40;
-  static const starImprovementCowries = 12;
-  static const chapterCompletionCowries = 120;
+  static const startingCowries = 200;
+  static const starterStock = {
+    BoosterType.hint: 5,
+    BoosterType.undo: 3,
+    BoosterType.shuffle: 3,
+    BoosterType.openPath: 1,
+  };
+  static const prices = {
+    BoosterType.hint: 60,
+    BoosterType.undo: 80,
+    BoosterType.shuffle: 150,
+    BoosterType.openPath: 250,
+  };
+  static const continuePrice = 300;
+  static const perfectClearCowries = 10;
+  static const chapterCompletionCowries = 150;
+  static const fiveWinCowries = 75;
+  static int clearReward(int level) => switch (LevelChallenge.forLevel(level)) {
+    LevelChallenge.normal => 20,
+    LevelChallenge.hard => 40,
+    LevelChallenge.superHard => 60,
+  };
   static const replayCowries = 0;
 
   static const dailyRewards = [

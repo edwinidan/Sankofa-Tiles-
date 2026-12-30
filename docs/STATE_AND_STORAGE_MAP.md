@@ -75,14 +75,7 @@ Game result persistence happens only in `ResultScreen._saveResult()` for normal 
 
 `EconomyState` contains the Cowrie balance, booster counts, unlocked collection ids, claimed achievement ids, daily reward day, and last daily claim date. Screens do not write balances directly; all writes go through `EconomyService` via `EconomyNotifier`.
 
-Reward rules are centralized in `lib/core/economy/economy_config.dart`:
-
-- First clear: 40 Cowries once per level.
-- Star improvement: 12 Cowries per newly earned star.
-- Replay without improvement: 0 Cowries.
-- Chapter completion: 120 Cowries once on chapter-final levels.
-- Daily rewards: seven-day local cycle.
-- Achievements: claim-once Cowrie or booster grants.
+The [economy balance guide](ECONOMY_BALANCE.md) lists current rewards, booster prices and starting inventory. The startup loader initializes new wallets once. The `consecutive_clears` counter tracks first clears toward the five-win reward independently of the daily streak. Saved boards store both `freeUndosRemaining` and `extraUndosUsed`. Older saves default to zero extra Undos used.
 
 ## Monetization State
 

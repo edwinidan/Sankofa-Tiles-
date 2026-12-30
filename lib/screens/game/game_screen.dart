@@ -8,13 +8,12 @@ import '../../models/game_state.dart';
 import '../../models/game_launch_config.dart';
 import '../../core/economy/economy_models.dart';
 import '../../core/scoring/combo.dart';
-import '../../core/monetization/monetization_models.dart';
 import '../../core/utils/haptic_service.dart';
 import '../../core/utils/audio_service.dart';
 import '../../core/utils/analytics_service.dart';
 import '../../providers/game_provider.dart';
 import '../../providers/economy_provider.dart';
-import '../../providers/monetization_provider.dart';
+
 import '../../providers/progress_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../core/theme/game_skin.dart';
@@ -26,6 +25,7 @@ import 'widgets/board_widget.dart';
 import 'widgets/tile_tray.dart';
 import 'widgets/tile_widget.dart' show TrayFlight;
 import 'widgets/game_control_dock.dart';
+import 'widgets/booster_offer.dart';
 import 'widgets/game_header.dart';
 import 'widgets/parchment_background.dart';
 
@@ -79,11 +79,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _audioService.playMatch(streak);
     if (finalPair) {
       _audioService.playWin();
-      _fireWinHaptic();
+      HapticService.win(ref.read(settingsProvider).hapticIntensity);
     } else {
-      HapticService.sequence(
+      HapticService.smash(
         ref.read(settingsProvider).hapticIntensity,
-        streak % 5 == 0 ? [0, 65, 155] : [0, 55],
+        milestone: streak % 5 == 0,
       );
     }
     _celebrate(streak, finalPair: finalPair, clear: clear);
@@ -343,29 +343,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
     ref.read(gameProvider.notifier).pauseGame();
   }
 
-  void _fireWinHaptic() {
-    // Two quick doubles then a triple — triumphant celebration
-    HapticService.sequence(ref.read(settingsProvider).hapticIntensity, [
-      0,
-      90,
-      180,
-      340,
-      430,
-      580,
-    ]);
-  }
-
-  void _fireLostHaptic() {
-    // Three slow heavy impacts — sombre, deliberate
-    HapticService.sequence(ref.read(settingsProvider).hapticIntensity, [
-      0,
-      200,
-      400,
-    ]);
-  }
-
   @override
   void dispose() {
+    HapticService.cancel();
     _clearCelebration();
     _voiceCooldown?.cancel();
     // Stop music whenever we leave the game screen — covers quit dialog,
@@ -525,13 +505,34 @@ class _GameScreenState extends ConsumerState<GameScreen>
       if (prev?.status != next.status &&
           (next.status == GameStatus.won || next.status == GameStatus.lost)) {
         if (next.status == GameStatus.won) {
-          if (!next.trayMode) _fireWinHaptic();
+          if (!next.trayMode) {
+            HapticService.win(ref.read(settingsProvider).hapticIntensity);
+          }
         } else {
-          _fireLostHaptic();
+          HapticService.loss(ref.read(settingsProvider).hapticIntensity);
         }
         final capturedNext = next;
-        void showResult() {
-          if (!mounted) return;
+        void showResult() async {
+          if (!mounted ||
+              ref.read(gameProvider).status != capturedNext.status) {
+            return;
+          }
+          if (next.status == GameStatus.lost &&
+              !widget.launchConfig.isDeveloperTest) {
+            await ref.read(storageServiceProvider).setConsecutiveClears(0);
+            if (!context.mounted) return;
+            if (next.trayFull &&
+                await offerAid(
+                  context,
+                  ref,
+                  BoosterType.shuffle,
+                  continuing: true,
+                  retry: _restartLevel,
+                )) {
+              return;
+            }
+            if (!context.mounted) return;
+          }
           // ignore: use_build_context_synchronously
           context.go(
             '/result',
@@ -800,7 +801,6 @@ class _RecoveryOverlay extends ConsumerStatefulWidget {
 }
 
 class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
-  bool _offerReported = false;
   bool _working = false;
 
   @override
@@ -809,15 +809,6 @@ class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
     final economy = ref.watch(economyProvider);
     final shuffleCount = economy.boosterCount(BoosterType.shuffle);
     final openPathCount = economy.boosterCount(BoosterType.openPath);
-    if (!_offerReported && shuffleCount == 0) {
-      _offerReported = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          AnalyticsService.offerShown(RewardedPlacement.freeRescueShuffle.name);
-        }
-      });
-    }
-
     return GameDialogFrame(
       title: 'No Available Matches',
       closeLabel: 'Leave game',
@@ -833,33 +824,31 @@ class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
           const SizedBox(height: 16),
           if (game.canUndo) ...[
             GamePrimaryButton(
-              label: 'Undo last match (free)',
+              label: game.freeUndosRemaining > 0
+                  ? 'Undo last match (free)'
+                  : 'Undo last match',
               icon: Icons.undo_rounded,
-              onPressed: _working
-                  ? null
-                  : () => ref.read(gameProvider.notifier).undoLastMatch(),
+              onPressed: _working ? null : () => _use(BoosterType.undo),
             ),
             const SizedBox(height: 10),
           ],
           GamePrimaryButton(
-            label: shuffleCount > 0
-                ? 'Shuffle ($shuffleCount)'
-                : 'Watch ad for a Shuffle',
+            label: shuffleCount > 0 ? 'Shuffle ($shuffleCount)' : 'Get Shuffle',
             icon: shuffleCount > 0
                 ? Icons.shuffle_rounded
                 : Icons.ondemand_video_outlined,
             tone: shuffleCount > 0 ? GameTone.secondary : GameTone.reward,
-            onPressed: _working ? null : _shuffle,
+            onPressed: _working ? null : () => _use(BoosterType.shuffle),
           ),
-          if (openPathCount > 0) ...[
-            const SizedBox(height: 10),
-            GamePrimaryButton(
-              label: 'Open Path ($openPathCount)',
-              icon: Icons.lock_open_rounded,
-              tone: GameTone.collection,
-              onPressed: _working ? null : _openPath,
-            ),
-          ],
+          const SizedBox(height: 10),
+          GamePrimaryButton(
+            label: openPathCount > 0
+                ? 'Open Path ($openPathCount)'
+                : 'Get Open Path',
+            icon: Icons.lock_open_rounded,
+            tone: GameTone.collection,
+            onPressed: _working ? null : () => _use(BoosterType.openPath),
+          ),
           const SizedBox(height: 10),
           GamePrimaryButton(
             label: 'Restart level',
@@ -872,51 +861,13 @@ class _RecoveryOverlayState extends ConsumerState<_RecoveryOverlay> {
     );
   }
 
-  Future<void> _shuffle() async {
+  Future<void> _use(BoosterType type) async {
     setState(() => _working = true);
-    final messenger = ScaffoldMessenger.of(context);
-    final economy = ref.read(economyProvider);
-
-    if (economy.boosterCount(BoosterType.shuffle) <= 0) {
-      final result = await ref
-          .read(monetizationProvider.notifier)
-          .completeRewardedAd(placement: RewardedPlacement.freeRescueShuffle);
-      if (!mounted) return;
-      if (!result.completed) {
-        setState(() => _working = false);
-        messenger.showSnackBar(SnackBar(content: Text(result.message)));
-        return;
-      }
+    try {
+      await offerAid(context, ref, type, recovery: true);
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
-
-    final economyNotifier = ref.read(economyProvider.notifier);
-    if (await economyNotifier.spendBooster(BoosterType.shuffle)) {
-      final recovered = ref.read(gameProvider.notifier).recoverWithShuffle();
-      if (!recovered) {
-        await economyNotifier.addBooster(
-          BoosterType.shuffle,
-          1,
-          reason: 'recovery_shuffle_refund',
-        );
-      }
-    }
-    if (mounted) setState(() => _working = false);
-  }
-
-  Future<void> _openPath() async {
-    setState(() => _working = true);
-    final economyNotifier = ref.read(economyProvider.notifier);
-    if (await economyNotifier.spendBooster(BoosterType.openPath)) {
-      final recovered = ref.read(gameProvider.notifier).recoverWithOpenPath();
-      if (!recovered) {
-        await economyNotifier.addBooster(
-          BoosterType.openPath,
-          1,
-          reason: 'recovery_open_path_refund',
-        );
-      }
-    }
-    if (mounted) setState(() => _working = false);
   }
 }
 

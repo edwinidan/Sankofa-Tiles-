@@ -105,6 +105,7 @@ class AppStartupController extends ChangeNotifier {
 Future<StorageService> defaultStartupStorageLoader() async {
   final storage = StorageService();
   await storage.init();
+  await storage.prepareStarterWallet();
   if (storage.restricted) AnalyticsService.restrictMeasurement();
   return storage;
 }

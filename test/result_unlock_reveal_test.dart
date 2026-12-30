@@ -1,3 +1,4 @@
+import 'package:sankofa_tiles/widgets/symbol_story.dart';
 import 'package:sankofa_tiles/widgets/tile_back.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,7 +105,9 @@ Future<void> _dismissUnlockReveals(WidgetTester tester) async {
       find.text('CONTINUE').evaluate().isNotEmpty) {
     final next = find.text('NEXT SYMBOL');
     final continueButton = find.text('CONTINUE');
-    await tester.tap(next.evaluate().isNotEmpty ? next : continueButton);
+    final action = next.evaluate().isNotEmpty ? next : continueButton;
+    await tester.ensureVisible(action);
+    await tester.tap(action);
     await tester.pumpAndSettle();
   }
 }
@@ -150,9 +153,22 @@ void main() {
     await _pumpUntilRevealAppears(tester);
     await tester.pump(const Duration(milliseconds: 3050));
     expect(find.text('11 / ${kAllTiles.length} tiles collected'), findsOneWidget);
+    await tester.tap(find.text('Read the story'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('“Nea onnim no sua a, ohu.”'), findsOneWidget);
+    expect(find.textContaining('Ntonso, Ghana'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close story'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('View Collection').last);
     await tester.pumpAndSettle();
     expect(find.byType(TilePreviewScreen), findsOneWidget);
+    await tester.tap(find.text('Read the story'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ntonso, Ghana'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close story'));
+    await tester.pumpAndSettle();
     expect(find.text('He who does not know'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pump();
@@ -326,6 +342,27 @@ void main() {
     await tester.tap(thumbnail);
     await tester.pumpAndSettle();
     expect(find.text('He who does not know'), findsOneWidget);
+  });
+
+  testWidgets('cloth printing story scrolls with enlarged text', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final tile = kAllTiles.firstWhere((tile) => tile.id == 'gye_nyame');
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(2)),
+        child: child!,
+      ),
+      home: Scaffold(body: Center(child: SymbolStoryButton(tile: tile))),
+    ));
+    await tester.tap(find.text('How Adinkra cloth is made'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Gye Nyame'), findsOneWidget);
+    final question = find.text('What would you want the cloth to say?');
+    await tester.ensureVisible(question);
+    expect(question.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('skip remains reachable on a small screen with large text',

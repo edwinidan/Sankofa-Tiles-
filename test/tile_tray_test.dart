@@ -81,6 +81,49 @@ void main() {
     );
   }
 
+  test(
+    'large shuffles preserve tile identities, backs and a winning order',
+    () {
+      game.startLevel(380, DifficultyMode.relaxed);
+      final before = {
+        for (final tile in read().tiles)
+          tile.uid: (tile.def.id, tile.visibility),
+      };
+      expect(game.shuffleRemaining(), isTrue);
+      expect({
+        for (final tile in read().tiles)
+          tile.uid: (tile.def.id, tile.visibility),
+      }, before);
+      expect(BoardSolver.isSolvable(read().tiles), isTrue);
+    },
+  );
+
+  test('continue restores a playable tray and cannot run twice', () {
+    board();
+    for (final id in ['0', '1', '2', '3']) {
+      game.selectTile(id);
+    }
+    expect(read().status, GameStatus.lost);
+    final score = read().score;
+    expect(game.continueFullTray(), isTrue);
+    expect(read().score, score);
+    expect(read().tray, isEmpty);
+    expect(read().status, GameStatus.playing);
+    expect(BoardSolver.isSolvable(read().tiles), isTrue);
+    expect(game.continueFullTray(), isFalse);
+  });
+
+  test('an extra Undo needs a booster after the free move', () {
+    board();
+    game.selectTile('0');
+    expect(game.undoLastMatch(), isTrue);
+    game.selectTile('1');
+    expect(game.undoLastMatch(), isFalse);
+    expect(game.undoLastMatch(useBooster: true), isTrue);
+    expect(read().freeUndosRemaining, 0);
+    expect(read().tray, isEmpty);
+  });
+
   void cover(Set<String> ids) {
     game.replaceStateForTesting(
       read().copyWith(
@@ -428,6 +471,53 @@ void main() {
     expect(read().status, GameStatus.lost);
     expect(read().remainingPairs, 4);
   });
+  testWidgets(
+    'a full tray offers a paid continue and a free restart on a small screen',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final storage = container.read(storageServiceProvider);
+      await storage.setCowries(350);
+      await storage.setConsecutiveClears(3);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: GameScreen(
+              launchConfig: GameLaunchConfig(
+                levelId: 1,
+                launchMode: GameLaunchMode.normalProgression,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      board();
+      await tester.pump();
+      for (final id in ['0', '1', '2', '3']) {
+        game.selectTile(id);
+      }
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Restart Free'), findsOneWidget);
+      expect(find.text('Watch Ad'), findsOneWidget);
+      expect(storage.getCowries(), 350);
+      expect(storage.consecutiveClears, 0);
+      await tester.tap(find.text('Continue · 300 Cowries'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(storage.getCowries(), 50);
+      expect(read().status, GameStatus.playing);
+      expect(read().tray, isEmpty);
+      expect(find.textContaining('Cowries'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('campaign shows a compact tray header while tracking combos', (
     tester,
   ) async {

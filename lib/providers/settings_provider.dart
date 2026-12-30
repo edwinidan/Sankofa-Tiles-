@@ -115,6 +115,7 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
   }
 
   Future<void> setHapticIntensity(HapticIntensity intensity) async {
+    HapticService.cancel();
     await _storage.setHapticIntensity(intensity);
     state = state.copyWith(hapticIntensity: intensity);
   }

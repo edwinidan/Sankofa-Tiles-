@@ -23,6 +23,40 @@ class EconomyNotifier extends StateNotifier<EconomyState> {
 
   final EconomyService _service;
 
+  bool _usingAid = false;
+
+  /// A failed move returns exactly what the player spent.
+  Future<bool> useAid({
+    required BoosterType type,
+    required bool Function() apply,
+    int? price,
+  }) async {
+    if (_usingAid) return false;
+    _usingAid = true;
+    final reason = 'use_${type.name}';
+    var spent = false;
+    var used = false;
+    try {
+      spent = price == null
+          ? await spendBooster(type)
+          : await spendCowries(price, reason: reason);
+      if (spent) used = apply();
+      return used;
+    } finally {
+      try {
+        if (spent && !used) {
+          if (price == null) {
+            await addBooster(type, 1, reason: '${reason}_refund');
+          } else {
+            await addCowries(price, reason: '${reason}_refund');
+          }
+        }
+      } finally {
+        _usingAid = false;
+      }
+    }
+  }
+
   void refresh() {
     state = _service.loadState();
   }
@@ -61,6 +95,12 @@ class EconomyNotifier extends StateNotifier<EconomyState> {
     );
     refresh();
     return result;
+  }
+
+  Future<bool> buyBooster(BoosterType type) async {
+    final bought = await _service.buyBooster(type);
+    refresh();
+    return bought;
   }
 
   Future<bool> spendBooster(BoosterType type) async {

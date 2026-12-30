@@ -857,8 +857,8 @@ void main() {
     await _tapText(tester, 'Collection');
     await _savePreview(tester, 'collection');
     await _tapText(tester, 'Heritage');
-    expect(find.text('Undiscovered Portrait'), findsOneWidget);
-    expect(find.text('Clear Level 21 to unlock'), findsOneWidget);
+    expect(find.text('0 tiles collected'), findsOneWidget);
+    expect(find.text('Clear Level 21 to unlock your first Heritage tile.'), findsOneWidget);
     await _savePreview(tester, 'locked');
     await _tapText(tester, 'Adinkra');
     expect(find.text('Gye Nyame'), findsOneWidget);
@@ -913,7 +913,7 @@ void main() {
     await _mount(tester, storage, livePopups: true);
     await tapIcon(tester, 'Shop');
     await _savePreview(tester, 'shop');
-    await _tapText(tester, 'Boosters');
+    await _tapText(tester, 'Power-Ups');
     await _savePreview(tester, 'boosters');
     expect(find.text('Mixed Booster Pack'), findsOneWidget);
     await _tapText(tester, 'Cowries');

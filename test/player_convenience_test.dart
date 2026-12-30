@@ -99,6 +99,34 @@ void main() {
     expect(harness.state.score, 100);
   });
 
+  testWidgets('manual hint keeps the automatic glow until a tile is chosen', (tester) async {
+    final harness = _Harness(storage);
+    addTearDown(harness.dispose);
+    harness.load([
+      _tile('a', kAllTiles[0], 0),
+      _tile('b', kAllTiles[0], 4),
+      _tile('c', kAllTiles[1], 8),
+      _tile('d', kAllTiles[1], 12),
+    ]);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: harness.container,
+      child: const MaterialApp(home: Scaffold(body: BoardWidget())),
+    ));
+    expect(harness.notifier.useHint(), isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    final glow = find.byType(TileSelectionLight);
+    expect(glow, findsNWidgets(2));
+    for (final tile in harness.state.tiles.where((t) => t.isHinted)) {
+      expect(find.descendant(of: find.byKey(ValueKey(tile.uid)), matching: glow), findsOneWidget);
+    }
+    harness.notifier.selectTile('a');
+    await tester.pump();
+    expect(harness.state.tiles.any((t) => t.isHinted), isFalse);
+    expect(glow, findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'matching pair glow repeats only after 15 playing seconds without a match',
     (tester) async {

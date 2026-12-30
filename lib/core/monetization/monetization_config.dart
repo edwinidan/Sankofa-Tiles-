@@ -182,7 +182,7 @@ class MonetizationConfig {
             boosters: {BoosterType.hint: 1},
           ),
         RewardedPlacement.smallShopReward => const MonetizationReward(
-            cowries: 25,
+            cowries: 40,
           ),
         RewardedPlacement.retryAssistance => const MonetizationReward(
             boosters: {BoosterType.shuffle: 1},

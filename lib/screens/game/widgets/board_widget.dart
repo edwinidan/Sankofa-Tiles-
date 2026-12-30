@@ -54,7 +54,6 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
   String? _pressedTileUid;
   Set<String> _idleHintUids = const {};
   int _idleSeconds = 0;
-  static const _hintInterval = 15;
 
   // Use the gameplay clock so pauses don't count. The board already watches
   // this provider, so each change also rebuilds the presentation below.
@@ -79,7 +78,12 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
 
     _idleSeconds++;
     if (_idleSeconds == 2) _idleHintUids = const {};
-    if (_idleSeconds < _hintInterval) return;
+    final interval = next.levelId <= 3
+        ? 15
+        : next.levelId <= 10
+        ? 30
+        : 60;
+    if (_idleSeconds < interval) return;
     if (_pressedTileUid != null ||
         next.blockedTileUid != null ||
         next.tiles.any((t) => t.isHinted || t.isMismatched)) {
@@ -114,7 +118,9 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
   ) {
     if (_matchAnimationForTile(tile, matchAnimations) != null) return 3;
     if (tile.uid == _pressedTileUid) return 2;
-    if (tile.isSelected || _idleHintUids.contains(tile.uid)) return 1;
+    if (tile.isSelected || tile.isHinted || _idleHintUids.contains(tile.uid)) {
+      return 1;
+    }
     return 0;
   }
 
@@ -401,7 +407,9 @@ class _BoardWidgetState extends ConsumerState<BoardWidget> {
                     top: offset.dy,
                     width: tileW,
                     height: tileH,
-                    child: isCoordinatedMatch ? child : enterBoard(child, index),
+                    child: isCoordinatedMatch
+                        ? child
+                        : enterBoard(child, index),
                   ),
                 ];
               }),

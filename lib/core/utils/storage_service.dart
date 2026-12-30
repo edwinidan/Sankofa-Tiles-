@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/level_data.dart';
 import '../constants/tile_unlock_data.dart';
 import '../economy/economy_models.dart';
+import '../economy/economy_config.dart';
 import '../../models/level_model.dart';
 import '../../models/game_state.dart';
 import '../../models/saved_game.dart';
@@ -394,6 +395,23 @@ class StorageService {
     }
     await _prefs.setString(_keyHapticIntensity, intensity.name);
   }
+
+  Future<void> prepareStarterWallet() async {
+    if (existingInstall || hasEconomyTransaction('starter_wallet')) return;
+    if (!_prefs.containsKey(_keyCowries)) {
+      await setCowries(EconomyConfig.startingCowries);
+    }
+    for (final entry in EconomyConfig.starterStock.entries) {
+      if (!_prefs.containsKey('$_prefixBooster${entry.key.name}')) {
+        await setBooster(entry.key, entry.value);
+      }
+    }
+    await recordEconomyTransaction('starter_wallet');
+  }
+
+  int get consecutiveClears => _prefs.getInt('consecutive_clears') ?? 0;
+  Future<void> setConsecutiveClears(int value) async =>
+      _prefs.setInt('consecutive_clears', value);
 
   int getCowries() => (_prefs.getInt(_keyCowries) ?? 0).clamp(0, 1 << 31);
   Future<void> setCowries(int amount) async =>

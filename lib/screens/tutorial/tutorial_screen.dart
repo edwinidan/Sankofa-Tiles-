@@ -96,7 +96,7 @@ class _TutorialScreenState extends ConsumerState<TutorialScreen> {
     }
     setState(() => _arrived = true);
     ref.read(audioServiceProvider).playMatch(_controller.game.currentStreak);
-    HapticService.sequence(ref.read(settingsProvider).hapticIntensity, [0, 80]);
+    HapticService.smash(ref.read(settingsProvider).hapticIntensity);
   }
 
   void _finishFlight() {
@@ -450,6 +450,7 @@ class _TutorialPointerState extends State<TutorialPointer>
 
   @override
   void dispose() {
+    HapticService.cancel();
     _animation.dispose();
     super.dispose();
   }

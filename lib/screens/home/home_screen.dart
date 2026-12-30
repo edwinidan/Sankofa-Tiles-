@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/entry_flow/arch_scene.dart';
 import '../../core/config/developer_tools_config.dart';
 import '../../core/constants/chapter_data.dart';
+import '../../core/constants/level_challenge.dart';
 import '../../core/constants/level_data.dart';
 import '../../core/constants/tile_data.dart';
 import '../../core/economy/economy_models.dart';
@@ -150,6 +151,7 @@ class HomeScreen extends ConsumerWidget {
                                 : 'Play',
                             child: GamePrimaryButton(
                               key: const ValueKey('home-continue'),
+                              detail: LevelChallenge.preview(actionLevel),
                               onPressed: () {
                                 if (!ref
                                     .read(storageServiceProvider)
@@ -360,6 +362,7 @@ class _ProgressDetails extends ConsumerWidget {
           children: [
             for (final item in const [
               ('Hints', BoosterType.hint),
+              ('Undos', BoosterType.undo),
               ('Shuffles', BoosterType.shuffle),
               ('Open Path', BoosterType.openPath),
             ])

@@ -87,7 +87,7 @@ class AnalyticsService {
       'pairs_left': game.remainingPairs,
       'hints': game.hintsUsed,
       'shuffles': game.shufflesUsed,
-      'undos': 1 - game.freeUndosRemaining,
+      'undos': 1 - game.freeUndosRemaining + game.extraUndosUsed,
       'refreshes': game.automaticRefreshes,
       ...extra,
     });

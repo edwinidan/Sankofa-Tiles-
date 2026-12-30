@@ -1,65 +1,41 @@
-# Economy Balance
+# Cowries and boosters
 
-## Goal
+New installs receive 200 Cowries, five Hints, three extra Undos, three Shuffles and one Open Path. Existing players keep their wallet and inventory. Each board also gives one free Undo. Restarting is free.
 
-Keep the full 50-level campaign playable without purchases while making optional rewards and purchases useful rather than mandatory.
+## Spending
 
-## Earned Cowries
+In Shop → Power-Ups, players can spend Cowries to add one Hint, Undo, Shuffle or Open Path to their inventory. Each purchase adds to existing stock without activating it. Cowrie purchases work offline. Continue is only available after a full tray loss.
 
-| Source | Reward | Farming control |
+Gameplay keeps the three controls and hides the wallet balance. A plus sign marks an empty booster. Players use inventory first. The offer panel shows the price for one immediate use and disables the purchase if funds are insufficient. An unsuccessful action refunds its original payment.
+
+| Action | Cowries | Effect | Optional ad |
+|---|---:|---|---|
+| Hint | 60 | Highlight a playable pair or a tile matching the tray | Yes |
+| Extra Undo | 80 | Restore the previous move after using the board's free Undo | No |
+| Shuffle | 150 | Return held tiles to the board and find a solvable deal | Yes |
+| Open Path | 250 | Shuffle and remove one pair automatically | No |
+| Continue | 300 | Resume a full tray loss with the score intact and tray cleared | Yes |
+
+If the tray has no safe move, Hint opens an Open Path offer before using anything. When a tray fills, Continue is a separate rescue offer. A completed rescue ad grants a Shuffle and applies it immediately. Stored Shuffles remain available for proactive use.
+
+## Earnings
+
+| Source | Cowries | Limit |
 |---|---:|---|
-| First clear | 40 | Once per level |
-| Star improvement | 12 per newly earned star | Only improved stars |
-| Chapter complete | 120 | Once per chapter-final level |
-| Daily rewards | 40, 55, 75, 120 across the cycle | Once per local date |
-| Achievements | 50-300 depending on milestone | Claim-once |
-| Rewarded double | Equal to earned level Cowries | Optional callback-gated grant |
-| Shop gift | 25 | Optional rewarded grant |
+| Normal, Hard, Super Hard | 20, 40, 60 | First clear only |
+| Three stars | 10 | First time reaching three stars on each level |
+| Five consecutive first clears | 75 | Replays do not advance the count. A full tray loss resets it even when continuing. |
+| Chapter completion | 150 | Once per chapter |
+| Daily rewards | 40, 55, 75, 120 | Days 1, 3, 5 and 7. Other days award boosters. |
+| Achievements | 50–300 or boosters | Once per milestone |
+| Optional completion video | Equal to earned level Cowries | Once per eligible result |
+| Shop gift | 40 | Up to three completed videos per day |
+| Bonus daily chest | 30 plus one Hint | Subject to the daily limit |
 
-Baseline full-campaign first-clear income is 2,000 Cowries before stars, chapters, daily rewards, achievements, or rewarded ads. Five chapter rewards add up to 600 Cowries. A perfect first pass can add up to 1,800 Cowries from star improvements.
+In every 20 levels, positions 10 and 15 are Hard and position 20 is Super Hard. The first 20 levels retain their visible opening layouts. Later challenges add up to one or two face-down tiles within each campaign band's cap. Idle hints appear after 15 seconds in levels 1–3, 30 seconds in levels 4–10 and 60 seconds thereafter.
 
-## Booster Supply
+## Tuning and verification
 
-| Source | Boosters |
-|---|---|
-| Daily rewards | Hints, Shuffles, Open Path on selected days |
-| Achievements | Hint and Open Path milestone rewards |
-| Rewarded placements | Free Hint, free Shuffle, retry Shuffle |
-| Starter Pack / packs | Sandbox purchase grants |
+Prices and starting supplies live in `EconomyConfig`. Challenge tiers live in `LevelChallenge`. Check first-clear rates, unused inventory, rejected spends, refunds, ad completions and restarts by level before tuning prices. The published values are starting points for playtesting.
 
-Hint, Shuffle, and Open Path are helpful but not mandatory. The board generator and auto-shuffle behavior must keep progression possible without inventory.
-
-## Rewarded Ad Value
-
-Rewarded grants are intentionally modest:
-
-- Double completion Cowries scales with earned level rewards.
-- Free Hint and free Shuffle remove short-term friction without advancing progress directly.
-- Bonus daily chest gives 30 Cowries and 1 Hint.
-- Shop gift gives 25 Cowries.
-- Retry assistance gives 1 Shuffle.
-
-Rewarded ads remain voluntary and available to Remove Ads owners.
-
-## Product Bundle Value
-
-| Product | Value role |
-|---|---|
-| Remove Ads | Convenience entitlement only; does not affect fairness. |
-| Starter Pack | Best one-time bundle: Remove Ads, 300 Cowries, boosters, cosmetic. |
-| Booster packs | Convenience for players who want more assistance. |
-| Cowrie packs | Soft-currency acceleration. |
-| Cosmetic tile back | No gameplay advantage. |
-
-Production prices are not hard-coded. The current sandbox UI displays placeholder labels until live billing returns localized prices.
-
-## Balance Risks
-
-- Daily rewards are local-date based and can be clock-tampered without server validation.
-- Purchase verification is local-only in the sandbox implementation.
-- Booster shop spending with Cowries is not implemented yet, so paid and rewarded boosters are the only shop booster acquisition paths beyond gameplay rewards.
-- Cosmetic ownership exists, but cosmetic selection/rendering is deferred.
-
-## Recommendation
-
-Proceed to production monetization only after live billing, server-side validation, localized prices, and consent handling are added. The free-to-play campaign loop is viable with the current reward economy.
+Wallet data and daily limits use local storage. The sandbox store uses placeholder prices. Verify live billing, consent, purchase validation and localized store prices before release.

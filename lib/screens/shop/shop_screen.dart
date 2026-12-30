@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/economy/economy_config.dart';
 import '../../core/economy/economy_models.dart';
 import '../../core/monetization/monetization_config.dart';
 import '../../core/monetization/monetization_models.dart';
@@ -93,9 +94,39 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
             },
           ),
           const SizedBox(height: 12),
+          if (_section == ShopSection.boosters) ...[
+            for (final entry in EconomyConfig.prices.entries)
+              _PowerUpCard(
+                type: entry.key,
+                price: entry.value,
+                owned: economy.boosterCount(entry.key),
+                affordable: economy.cowries >= entry.value,
+                onBuy: _busy
+                    ? null
+                    : () => _run((_) async {
+                        final bought = await ref
+                            .read(economyProvider.notifier)
+                            .buyBooster(entry.key);
+                        return bought
+                            ? 'Added 1 ${entry.key.label} to your inventory.'
+                            : 'Not enough Cowries.';
+                      }),
+              ),
+            if (products.isNotEmpty && !state.offline && state.productsLoaded)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  'Power-Up Packs',
+                  style: context.skin.heading,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+          ],
           if (state.offline)
-            const Text(
-              'Shop is offline. Gameplay remains available.',
+            Text(
+              _section == ShopSection.boosters
+                  ? 'Store packs are offline. You can still spend Cowries.'
+                  : 'Shop is offline. Gameplay remains available.',
               textAlign: TextAlign.center,
             )
           else if (!state.productsLoaded)
@@ -118,7 +149,9 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
                         return result.message;
                       }),
               ),
-            if (products.isEmpty && _section != ShopSection.featured)
+            if (products.isEmpty &&
+                _section != ShopSection.featured &&
+                _section != ShopSection.boosters)
               const Text(
                 'No offers available right now.',
                 textAlign: TextAlign.center,
@@ -255,7 +288,7 @@ class _Quantity extends StatelessWidget {
             if (type == null)
               const CowrieIcon(size: 28)
             else
-              Image.asset(GameArtwork.booster(type!), width: 32, height: 32),
+              GameArtwork.boosterIcon(type!),
             const SizedBox(width: 3),
             Flexible(
               child: Text(
@@ -305,6 +338,58 @@ class _Offer extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _PowerUpCard extends StatelessWidget {
+  const _PowerUpCard({
+    required this.type,
+    required this.price,
+    required this.owned,
+    required this.affordable,
+    required this.onBuy,
+  });
+
+  final BoosterType type;
+  final int price, owned;
+  final bool affordable;
+  final VoidCallback? onBuy;
+
+  @override
+  Widget build(BuildContext context) {
+    final description = switch (type) {
+      BoosterType.hint => 'Light up a matching pair.',
+      BoosterType.undo => 'Take back a move after your free Undo.',
+      BoosterType.shuffle => 'Empty the tray and rearrange the board.',
+      BoosterType.openPath => 'Reshuffle and clear a pair when stuck.',
+    };
+    return _Offer(
+      title: type.label,
+      details: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            GameArtwork.boosterIcon(type),
+            const SizedBox(width: 6),
+            Text('Owned: $owned', style: context.skin.body),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          description,
+          style: context.skin.caption,
+          textAlign: TextAlign.center,
+        ),
+        if (!affordable)
+          Text('Not enough Cowries', style: context.skin.caption),
+      ],
+      action: GamePrimaryButton(
+        key: ValueKey('buy-${type.name}'),
+        height: 50,
+        label: 'Buy 1 · $price Cowries',
+        onPressed: affordable ? onBuy : null,
+      ),
+    );
+  }
 }
 
 class _Gift extends StatelessWidget {

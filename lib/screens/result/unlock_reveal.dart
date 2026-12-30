@@ -238,7 +238,7 @@ class _UnlockRevealDialogState extends ConsumerState<_UnlockRevealDialog>
             children: [
               _heading(compact, milestone, earned),
               SizedBox(height: compact ? 15 : 18),
-              _artifact(tile, compact ? 200 : 260, milestone),
+              _artifact(tile, compact ? 174 : 234, milestone),
               SizedBox(height: compact ? 6 : 16),
               FadeTransition(
                 opacity: _nameOpacity,
@@ -263,7 +263,7 @@ class _UnlockRevealDialogState extends ConsumerState<_UnlockRevealDialog>
                 ),
               ),
               _description(compact, count),
-              SizedBox(height: compact ? 18 : 28),
+              SizedBox(height: compact ? 12 : 18),
               _actions(),
             ],
           ),
@@ -315,21 +315,7 @@ class _UnlockRevealDialogState extends ConsumerState<_UnlockRevealDialog>
 
   Widget _description(bool compact, int count) {
     final tile = widget.tile;
-    final detail = switch (tile.id) {
-      'nea_onnim' =>
-        'An Akan proverb reminds us that what we don’t know today, we can learn.',
-      'nkyinkyim' =>
-        'The twists in this design echo the turns we take as life changes.',
-      'akoma_ntoaso' =>
-        'The linked hearts show how understanding brings people together.',
-      'ananse_ntentan' =>
-        'The spider’s web connects the ideas of wisdom and creativity.',
-      'sankofa2' =>
-        'Looking back can help us carry lessons from the past into the future.',
-      'akoko_nan' =>
-        'The hen’s foot brings together two parts of raising a child, care and discipline.',
-      _ => null,
-    };
+    final detail = SymbolStoryButton.introduction(tile);
     return FadeTransition(
       opacity: _meaningOpacity,
       child: Column(
@@ -352,12 +338,14 @@ class _UnlockRevealDialogState extends ConsumerState<_UnlockRevealDialog>
                 textAlign: TextAlign.center,
                 style: AppTextStyles.bodySmall.copyWith(
                   color: cream,
-                  fontSize: 15,
+                  fontSize: 17,
                   height: 1.35,
                 ),
               ),
             ),
-          SizedBox(height: compact ? 14 : 26),
+          if (!tile.isHeritage)
+            SymbolStoryButton(tile: tile, color: gold),
+          SizedBox(height: compact ? 4 : 10),
           Text(
             '$count / ${kAllTiles.length} tiles collected',
             style: AppTextStyles.bodySmall.copyWith(color: cream),

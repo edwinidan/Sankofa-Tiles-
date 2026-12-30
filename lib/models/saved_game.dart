@@ -23,6 +23,7 @@ class SavedGameSnapshot {
     required this.currentStreak,
     required this.bestStreak,
     required this.shufflesUsed,
+    this.extraUndosUsed = 0,
     required this.freeUndosRemaining,
     required this.tiles,
     this.trayMode,
@@ -41,6 +42,7 @@ class SavedGameSnapshot {
   final int currentStreak;
   final int bestStreak;
   final int shufflesUsed;
+  final int extraUndosUsed;
   final int freeUndosRemaining;
   final List<TileModel> tiles;
   final bool? trayMode;
@@ -60,6 +62,7 @@ class SavedGameSnapshot {
       currentStreak: state.currentStreak,
       bestStreak: state.bestStreak,
       shufflesUsed: state.shufflesUsed,
+      extraUndosUsed: state.extraUndosUsed,
       freeUndosRemaining: state.freeUndosRemaining,
       tiles: state.tiles,
       trayMode: state.trayMode,
@@ -87,6 +90,7 @@ class SavedGameSnapshot {
       currentStreak: currentStreak,
       bestStreak: bestStreak,
       shufflesUsed: shufflesUsed,
+      extraUndosUsed: extraUndosUsed,
       freeUndosRemaining: freeUndosRemaining,
     );
   }
@@ -107,6 +111,7 @@ class SavedGameSnapshot {
     'currentStreak': currentStreak,
     'bestStreak': bestStreak,
     'shufflesUsed': shufflesUsed,
+    'extraUndosUsed': extraUndosUsed,
     'freeUndosRemaining': freeUndosRemaining,
     'tiles': [
       for (final tile in tiles)
@@ -185,6 +190,7 @@ class SavedGameSnapshot {
       currentStreak: json['currentStreak'] as int? ?? 0,
       bestStreak: json['bestStreak'] as int? ?? 0,
       shufflesUsed: json['shufflesUsed'] as int? ?? 0,
+      extraUndosUsed: json['extraUndosUsed'] as int? ?? 0,
       freeUndosRemaining: json['freeUndosRemaining'] as int? ?? 0,
       tiles: tiles,
       tray: tray,

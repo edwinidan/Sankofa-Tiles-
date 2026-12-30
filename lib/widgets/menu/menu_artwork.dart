@@ -4,7 +4,12 @@ import '../../core/constants/tile_data.dart';
 import '../../core/economy/economy_models.dart';
 
 abstract final class GameArtwork {
-  static String booster(BoosterType type) => switch (type) {
+  static Widget boosterIcon(BoosterType type) => switch (booster(type)) {
+    null => const Icon(Icons.undo_rounded, size: 32),
+    final path => Image.asset(path, width: 32, height: 32),
+  };
+  static String? booster(BoosterType type) => switch (type) {
+    BoosterType.undo => null,
     BoosterType.hint => 'assets/menu/boost_hint.webp',
     BoosterType.shuffle => 'assets/menu/boost_shuffle.webp',
     BoosterType.openPath => 'assets/menu/boost_open_path.webp',

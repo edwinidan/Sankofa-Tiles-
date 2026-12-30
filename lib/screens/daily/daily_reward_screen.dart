@@ -284,12 +284,7 @@ class _RewardCard extends StatelessWidget {
       children: [
         if (reward.cowries > 0) const CowrieIcon(size: 34),
         for (final type in reward.boosters.keys)
-          Image.asset(
-            GameArtwork.booster(type),
-            width: 32,
-            height: 33,
-            fit: BoxFit.contain,
-          ),
+          GameArtwork.boosterIcon(type),
       ],
     );
     return Semantics(

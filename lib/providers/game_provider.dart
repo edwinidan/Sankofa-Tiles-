@@ -450,7 +450,7 @@ class GameNotifier extends StateNotifier<GameState> {
     // Mahjong rule: tile must be free (not covered, one side open)
     if (!state.freeTileUids.contains(uid)) {
       final blockingUids = BoardSolver.blockingTileUids(tile, state.tiles);
-      HapticService.heavyImpact(_hapticIntensity);
+      HapticService.denied(_hapticIntensity);
       _audio.playBlocked();
       state = state.copyWith(
         tiles: state.tiles.map((candidate) {
@@ -551,9 +551,7 @@ class GameNotifier extends StateNotifier<GameState> {
     );
 
     if (firstTile.def.id == secondTile.def.id) {
-      if (state.freeUndosRemaining > 0) {
-        _undoSnapshot = _UndoSnapshot.fromState(state);
-      }
+      _undoSnapshot = _UndoSnapshot.fromState(state);
       final matchedTiles = updatedTiles.map((t) {
         if (t.uid == firstUid || t.uid == uid) {
           return t.copyWith(
@@ -594,7 +592,7 @@ class GameNotifier extends StateNotifier<GameState> {
             style: matchAnimationStyle,
           ),
         ],
-        canUndo: state.freeUndosRemaining > 0,
+        canUndo: true,
         recoveryNeeded: false,
       );
 
@@ -606,7 +604,9 @@ class GameNotifier extends StateNotifier<GameState> {
             )) {
           return;
         }
-        HapticService.sequence(_hapticIntensity, [0, 80]);
+        if (!finalPair) {
+          HapticService.smash(_hapticIntensity, milestone: newStreak % 5 == 0);
+        }
         _audio.playMatch(newStreak);
         if (finalPair) _audio.playWin();
       });
@@ -626,7 +626,7 @@ class GameNotifier extends StateNotifier<GameState> {
       });
     } else {
       // No match — sharp "denied" slam
-      HapticService.heavyImpact(_hapticIntensity);
+      HapticService.denied(_hapticIntensity);
       _audio.playNoMatch();
 
       final mismatchedTiles = updatedTiles.map((t) {
@@ -661,9 +661,7 @@ class GameNotifier extends StateNotifier<GameState> {
 
   void _collectTile(TileModel tile) {
     if (state.trayFull || tile.isHidden) return;
-    if (state.freeUndosRemaining > 0) {
-      _undoSnapshot = _UndoSnapshot.fromState(state);
-    }
+    _undoSnapshot = _UndoSnapshot.fromState(state);
     final before = state.tray.length;
     state = collectTrayTile(
       state.copyWith(tiles: _hidePeekedTiles(state.tiles)),
@@ -694,6 +692,7 @@ class GameNotifier extends StateNotifier<GameState> {
         hintsUsed: state.hintsUsed + 1,
         score: max(0, state.score - hintScorePenalty),
       );
+      HapticService.hint(_hapticIntensity);
       _audio.playHint();
       if (!_isDeveloperTest) {
         AnalyticsService.gameplay('hint_used', state);
@@ -705,6 +704,7 @@ class GameNotifier extends StateNotifier<GameState> {
       return _hintPeekableTiles();
     }
 
+    HapticService.hint(_hapticIntensity);
     _audio.playHint();
 
     TilePair pair = pairs.first;
@@ -752,11 +752,11 @@ class GameNotifier extends StateNotifier<GameState> {
     return _shuffleRemaining();
   }
 
-  bool undoLastMatch() {
+  bool undoLastMatch({bool useBooster = false}) {
     final snapshot = _undoSnapshot;
     if (state.status != GameStatus.playing ||
         !state.canUndo ||
-        state.freeUndosRemaining <= 0 ||
+        (!useBooster && state.freeUndosRemaining <= 0) ||
         snapshot == null) {
       return false;
     }
@@ -769,14 +769,15 @@ class GameNotifier extends StateNotifier<GameState> {
       moves: snapshot.moves,
       currentStreak: snapshot.currentStreak,
       bestStreak: snapshot.bestStreak,
-      freeUndosRemaining: state.freeUndosRemaining - 1,
+      extraUndosUsed: state.extraUndosUsed + (useBooster ? 1 : 0),
+      freeUndosRemaining: state.freeUndosRemaining - (useBooster ? 0 : 1),
       canUndo: false,
       recoveryNeeded: false,
       clearSelectedTile: true,
       pendingScorePops: const [],
       pendingMatchAnimations: const [],
     );
-    AnalyticsService.gameplay('undo_used', state);
+    AnalyticsService.gameplay('undo_used', state, {'booster': useBooster});
     HapticService.selectionClick(_hapticIntensity);
     return true;
   }
@@ -787,15 +788,17 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   bool recoverWithOpenPath() {
-    if (!state.recoveryNeeded) return false;
-    final shuffled = _shuffleRemaining(penalizeScore: false, logUsage: false);
+    if (!state.recoveryNeeded && !(state.trayMode && state.isStuck)) {
+      return false;
+    }
+    final shuffled = _shuffleRemaining(penalizeScore: false);
     if (!shuffled) return false;
     return useOpenPath();
   }
 
   bool useOpenPath() {
     if (state.status != GameStatus.playing) return false;
-    final pairs = _findRevealedMatchingPairs(state.tiles);
+    final pairs = BoardSolver.findAvailableMatchingPairs(state.tiles);
     if (pairs.isEmpty) return false;
 
     TilePair? chosen;
@@ -826,6 +829,7 @@ class GameNotifier extends StateNotifier<GameState> {
     }).toList();
     final newStreak = state.currentStreak + 1;
 
+    HapticService.smash(_hapticIntensity);
     _audio.playMatch(newStreak);
     state = state.copyWith(
       tiles: updatedTiles,
@@ -843,8 +847,51 @@ class GameNotifier extends StateNotifier<GameState> {
     return true;
   }
 
-  bool _shuffleRemaining({bool penalizeScore = true, bool logUsage = true}) {
-    if (state.status != GameStatus.playing) return false;
+  bool continueFullTray() {
+    if (!state.trayMode || !state.trayFull || state.status != GameStatus.lost) {
+      return false;
+    }
+    if (!_shuffleRemaining(continuing: true, penalizeScore: false)) {
+      return false;
+    }
+    _audio.startBackgroundMusic();
+    AnalyticsService.gameplay('level_continued', state);
+    return true;
+  }
+
+  // Deal the remaining pairs in a known removal order. This avoids searching
+  // many random deals on large boards and preserves each tile's identity.
+  List<TileModel>? _dealTrayShuffle(List<TileModel> tiles) {
+    final byFace = <String, List<TileModel>>{};
+    for (final tile in tiles) {
+      (byFace[tile.def.id] ??= []).add(tile);
+    }
+    if (byFace.values.any((group) => group.length.isOdd)) return null;
+    final deal = _buildReverseSolvedBoard(
+      [for (final tile in tiles) tile.def],
+      [for (final tile in tiles) TilePosition(tile.row, tile.col, tile.layer)],
+    );
+    return deal?.map((position) {
+      final original = byFace[position.def.id]!.removeLast();
+      return TileModel(
+        uid: original.uid,
+        def: original.def,
+        row: position.row,
+        col: position.col,
+        layer: position.layer,
+        visibility: original.isPeeked
+            ? TileVisibility.covered
+            : original.visibility,
+      );
+    }).toList();
+  }
+
+  bool _shuffleRemaining({
+    bool penalizeScore = true,
+    bool logUsage = true,
+    bool continuing = false,
+  }) {
+    if (!continuing && state.status != GameStatus.playing) return false;
 
     // Include held tiles so the solver sees complete pairs during a shuffle.
     final held = state.tray.map((tile) => tile.uid).toSet();
@@ -859,8 +906,15 @@ class GameNotifier extends StateNotifier<GameState> {
     }
     if (unmatched.length < 2) return false;
 
-    List<TileModel>? solvableShuffle;
-    for (var attempt = 1; attempt <= _maxShuffleAttempts; attempt++) {
+    final deal = state.trayMode ? _dealTrayShuffle(unmatched) : null;
+    List<TileModel>? solvableShuffle = deal == null
+        ? null
+        : [...matched, ...deal];
+    for (
+      var attempt = 1;
+      solvableShuffle == null && attempt <= _maxShuffleAttempts;
+      attempt++
+    ) {
       // Shuffle (row, col, layer) triples to preserve pyramid structure.
       final positions = unmatched.map((t) => (t.row, t.col, t.layer)).toList()
         ..shuffle();
@@ -895,9 +949,11 @@ class GameNotifier extends StateNotifier<GameState> {
       return false;
     }
 
+    if (logUsage) HapticService.shuffle(_hapticIntensity);
     _audio.playShuffle();
 
     state = state.copyWith(
+      status: GameStatus.playing,
       tiles: solvableShuffle,
       tray: const [],
       score: penalizeScore
@@ -1047,6 +1103,7 @@ class GameNotifier extends StateNotifier<GameState> {
         ? {pair.first.uid, pair.second.uid}
         : peekable.take(2).map((tile) => tile.uid).toSet();
 
+    HapticService.hint(_hapticIntensity);
     _audio.playHint();
     final hintedTiles = state.tiles.map((tile) {
       if (hintedIds.contains(tile.uid)) {

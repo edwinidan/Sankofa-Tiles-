@@ -1,5 +1,6 @@
 import 'package:sankofa_tiles/core/utils/analytics_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sankofa_tiles/providers/economy_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sankofa_tiles/core/economy/economy_config.dart';
 import 'package:sankofa_tiles/core/economy/economy_models.dart';
@@ -35,6 +36,53 @@ const _wonLevelOne = GameState(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('starter wallet is issued once and preserves existing balances', () async {
+    final fresh = await _storage({});
+    await fresh.prepareStarterWallet();
+    expect(fresh.getCowries(), 200);
+    for (final entry in EconomyConfig.starterStock.entries) {
+      expect(fresh.getBooster(entry.key), entry.value);
+    }
+    await fresh.setCowries(0);
+    await fresh.setBooster(BoosterType.undo, 0);
+    await fresh.prepareStarterWallet();
+    expect(fresh.getCowries(), 0);
+    expect(fresh.getBooster(BoosterType.undo), 0);
+    final existing = await _storage({'highest_completed_level': 7, 'economy_cowries': 42});
+    await existing.prepareStarterWallet();
+    expect(existing.getCowries(), 42);
+    expect(existing.getBooster(BoosterType.hint), 0);
+  });
+
+  test('failed assistance refunds the original payment and prevents overlap', () async {
+    final storage = await _storage({'economy_cowries': 60});
+    final wallet = EconomyNotifier(EconomyService(storage));
+    addTearDown(wallet.dispose);
+    final purchase = wallet.useAid(type: BoosterType.hint, price: 60, apply: () => false);
+    expect(await wallet.useAid(type: BoosterType.hint, price: 60, apply: () => true), isFalse);
+    expect(await purchase, isFalse);
+    expect(storage.getCowries(), 60);
+    await wallet.addBooster(BoosterType.undo, 1, reason: 'test');
+    expect(await wallet.useAid(type: BoosterType.undo, apply: () => false), isFalse);
+    expect(storage.getBooster(BoosterType.undo), 1);
+    expect(await wallet.useAid(type: BoosterType.shuffle, price: 150, apply: () => true), isFalse);
+    expect(storage.getCowries(), 60);
+  });
+
+  test('only five distinct first clears earn the streak bonus', () async {
+    final storage = await _storage(_allAchievementsClaimed());
+    final service = EconomyService(storage);
+    for (final id in [1,2,3,4,4,5]) {
+      await service.grantLevelRewards(gameState: _wonLevelOne.copyWith(levelId: id),
+        previousStars: 0, wasCompleted: false);
+    }
+    expect(storage.getCowries(), 5 * (20 + 10) + 75);
+    expect(storage.consecutiveClears, 0);
+    expect(EconomyConfig.clearReward(10), 40);
+    expect(EconomyConfig.clearReward(15), 40);
+    expect(EconomyConfig.clearReward(20), 60);
+  });
 
   test(
     'wallet analytics exclude duplicates and distinguish rejected spends',
@@ -91,8 +139,8 @@ void main() {
         _wonLevelOne.copyWith(levelId: 380, difficulty: DifficultyMode.relaxed);
     final first = await economy.grantLevelRewards(
         gameState: won, previousStars: 0, wasCompleted: false);
-    const expected = EconomyConfig.firstClearCowries +
-        3 * EconomyConfig.starImprovementCowries +
+    final expected = EconomyConfig.clearReward(380) +
+        EconomyConfig.perfectClearCowries +
         EconomyConfig.chapterCompletionCowries;
     expect(first.chapterCompleted, isTrue);
     expect(first.cowries, expected);
@@ -189,7 +237,7 @@ void main() {
       wasCompleted: true,
     );
 
-    expect(summary.cowries, EconomyConfig.starImprovementCowries * 2);
+    expect(summary.cowries, EconomyConfig.perfectClearCowries);
   });
 
   test('achievements are claim-once', () async {

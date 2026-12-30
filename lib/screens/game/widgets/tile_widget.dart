@@ -308,7 +308,10 @@ class _TileWidgetState extends ConsumerState<TileWidget>
   bool get _lit =>
       widget.isAvailable &&
       !widget.tile.isMismatched &&
-      (widget.tile.isSelected || widget.isIdleHint || _isPressed);
+      (widget.tile.isSelected ||
+          widget.isIdleHint ||
+          (widget.isHinted && widget.hintOverlay == null) ||
+          _isPressed);
 
   Widget _buildInteractiveTile({
     required String? texture,

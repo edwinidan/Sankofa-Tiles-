@@ -79,6 +79,19 @@ class EconomyService {
     return true;
   }
 
+  Future<bool> buyBooster(BoosterType type) async {
+    final price = EconomyConfig.prices[type]!;
+    final reason = 'shop_${type.name}';
+    if (!await spendCowries(price, reason: reason)) return false;
+    var granted = false;
+    try {
+      granted = await addBooster(type, 1, reason: reason);
+      return granted;
+    } finally {
+      if (!granted) await addCowries(price, reason: '${reason}_refund');
+    }
+  }
+
   Future<bool> spendBooster(BoosterType type) async {
     final current = _storage.getBooster(type);
     if (current <= 0) return false;
@@ -144,6 +157,7 @@ class EconomyService {
     final levelId = gameState.levelId;
     final stars = _computeStarsForLevel(gameState);
     var cowries = 0;
+    var streakBonus = 0;
     var chapterCompleted = false;
     var newBest = false;
     final unlockedSymbols = <String>[];
@@ -151,25 +165,37 @@ class EconomyService {
     final boosters = <BoosterType, int>{};
 
     if (!wasCompleted) {
-      const amount = EconomyConfig.firstClearCowries;
+      final amount = EconomyConfig.clearReward(levelId);
       final added = await addCowries(
         amount,
         reason: 'first_clear',
         transactionId: 'level:$levelId:first_clear',
       );
-      if (added) cowries += amount;
+      if (added) {
+        cowries += amount;
+        final consecutive = _storage.consecutiveClears + 1;
+        await _storage.setConsecutiveClears(consecutive % 5);
+        if (consecutive == 5 &&
+            await addCowries(
+              EconomyConfig.fiveWinCowries,
+              reason: 'five_wins',
+              transactionId: 'level:$levelId:five_wins',
+            )) {
+          streakBonus = EconomyConfig.fiveWinCowries;
+          cowries += streakBonus;
+        }
+      }
     }
 
     if (stars > previousStars) {
       newBest = true;
-      for (var star = previousStars + 1; star <= stars; star++) {
-        const amount = EconomyConfig.starImprovementCowries;
-        final added = await addCowries(
-          amount,
-          reason: 'star_improvement',
-          transactionId: 'level:$levelId:star:$star',
-        );
-        if (added) cowries += amount;
+      if (stars == 3 &&
+          await addCowries(
+            EconomyConfig.perfectClearCowries,
+            reason: 'perfect_clear',
+            transactionId: 'level:$levelId:star:3',
+          )) {
+        cowries += EconomyConfig.perfectClearCowries;
       }
     }
 
@@ -199,6 +225,7 @@ class EconomyService {
     return RewardGrantSummary(
       cowries: cowries,
       boosters: boosters,
+      streakBonus: streakBonus,
       unlockedSymbols: unlockedSymbols,
       achievements: achievements,
       newBest: newBest,

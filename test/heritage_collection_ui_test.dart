@@ -16,7 +16,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'heritage preview becomes a named collection portrait on unlock',
+    'empty Heritage tab shows its first portrait only after unlock',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'campaign_progress_schema_version': 4,
@@ -31,14 +31,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Next heritage tile: Kwame Nkrumah'), findsOneWidget);
-      await tester.ensureVisible(find.text('Preview portrait'));
+      await tester.tap(find.text('Heritage'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Preview portrait'));
-      await tester.pumpAndSettle();
-      expect(find.text('Ghana Heritage'), findsOneWidget);
-      expect(find.text('Kwame Nkrumah'), findsOneWidget);
-      expect(find.textContaining('Unlock to read their story'), findsOneWidget);
+      expect(find.text('0 tiles collected'), findsOneWidget);
+      expect(find.text('Clear Level 21 to unlock your first Heritage tile.'), findsOneWidget);
+      expect(find.textContaining('Kwame Nkrumah'), findsNothing);
+      expect(find.text('Preview portrait'), findsNothing);
+      expect(find.byType(PageView), findsNothing);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(TilePreviewScreen)),
       );
@@ -59,6 +58,8 @@ void main() {
             wasCompleted: false,
           );
       await tester.pumpAndSettle();
+      expect(find.text('1 tile collected'), findsOneWidget);
+      expect(find.text('Kwame Nkrumah'), findsOneWidget);
       expect(summary.unlockedSymbols, contains('kwame_nkrumah'));
       expect(
         find.text('One of Ghana’s Big Six independence leaders.'),

@@ -26,6 +26,11 @@ class _RecordingAudioService extends AudioService {
 }
 
 class _RecordingStorage extends StorageService {
+  @override
+  int consecutiveClears = 0;
+  @override
+  Future<void> setConsecutiveClears(int value) async { consecutiveClears = value; }
+
   int saveCalls = 0;
   int cowries = 0;
   final boosters = <BoosterType, int>{};

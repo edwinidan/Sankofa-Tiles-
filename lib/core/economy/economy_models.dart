@@ -1,4 +1,5 @@
 enum BoosterType {
+  undo,
   hint,
   shuffle,
   openPath,
@@ -6,6 +7,7 @@ enum BoosterType {
 
 extension BoosterTypeLabel on BoosterType {
   String get label => switch (this) {
+        BoosterType.undo => 'Undo',
         BoosterType.hint => 'Hint',
         BoosterType.shuffle => 'Shuffle',
         BoosterType.openPath => 'Open Path',
@@ -35,6 +37,7 @@ class EconomyState {
 class RewardGrantSummary {
   const RewardGrantSummary({
     this.cowries = 0,
+    this.streakBonus = 0,
     this.boosters = const {},
     this.unlockedSymbols = const [],
     this.achievements = const [],
@@ -45,6 +48,7 @@ class RewardGrantSummary {
 
   final int cowries;
   final Map<BoosterType, int> boosters;
+  final int streakBonus;
   final List<String> unlockedSymbols;
   final List<String> achievements;
   final bool newBest;

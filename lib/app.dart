@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'features/reminders/reminder_lifecycle.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/haptic_service.dart';
 import 'providers/settings_provider.dart';
 import 'providers/game_provider.dart';
 import 'widgets/menu/menu_motion.dart';
@@ -62,6 +63,7 @@ class _SankofaTilesAppState extends ConsumerState<SankofaTilesApp> {
           },
           child: NotificationListener<GameMenuTap>(
             onNotification: (_) {
+              HapticService.selectionClick(ref.read(settingsProvider).hapticIntensity);
               ref.read(audioServiceProvider).playMenuTap();
               return true;
             },

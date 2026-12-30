@@ -70,6 +70,11 @@ class _SilentAudioService extends AudioService {
 }
 
 class _MemoryStorage extends StorageService {
+  @override
+  int consecutiveClears = 0;
+  @override
+  Future<void> setConsecutiveClears(int value) async { consecutiveClears = value; }
+
   int cowries = 0;
   int highestCompletedLevel = 0;
   final bestScores = <int, int>{};
@@ -112,6 +117,18 @@ class _MemoryStorage extends StorageService {
 
   @override
   LevelResult? getLevelResult(int levelId) => null;
+
+  @override
+  String? getTileStyle() => null;
+
+  @override
+  String? getGameSkin() => null;
+
+  @override
+  bool get comboVoiceEnabled => false;
+
+  @override
+  bool isAnimatedOpeningEnabled() => false;
 
   @override
   bool isSoundEnabled() => false;
@@ -448,6 +465,24 @@ Future<ProviderContainer> _pumpProvidedScreen(
 
 void main() {
   group('GameControlDock rewarded booster confirmation', () {
+    testWidgets('Hint purchase is explicit and does not show the wallet on the board', (tester) async {
+      final storage = _MemoryStorage()..cowries = 200;
+      final ads = _FakeAdMobService();
+      final container = await _pumpDock(tester, storage: storage, ads: ads);
+      addTearDown(container.dispose);
+      expect(find.textContaining('Cowries'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Hint 0'));
+      await tester.pumpAndSettle();
+      expect(storage.cowries, 200);
+      await tester.tap(find.text('Hint · 60 Cowries'));
+      await tester.pumpAndSettle();
+      expect(storage.cowries, 140);
+      expect(container.read(gameProvider).hintsUsed, 1);
+      expect(ads.rewardedPlacements, isEmpty);
+      expect(find.textContaining('Cowries'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
     testWidgets('tapping Hint with inventory uses the booster directly',
         (tester) async {
       final storage = _MemoryStorage()..boosters[BoosterType.hint] = 1;
@@ -475,7 +510,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No Hints Left'), findsOneWidget);
-      expect(find.text('Watch a short ad to receive 1 free Hint?'),
+      expect(find.text('Use 1 Hint now or watch a short ad for a free one.'),
           findsOneWidget);
       expect(ads.rewardedPlacements, isEmpty);
     });
@@ -573,7 +608,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No Shuffles Left'), findsOneWidget);
-      expect(find.text('Watch a short ad to receive 1 free Shuffle?'),
+      expect(find.text('Use 1 Shuffle now or watch a short ad for a free one.'),
           findsOneWidget);
       expect(ads.rewardedPlacements, isEmpty);
     });
@@ -965,6 +1000,33 @@ void main() {
       expect(find.text('Starter Pack'), findsNothing);
     });
 
+    testWidgets('Power-Ups can be stocked with Cowries while offline', (tester) async {
+      final storage = _MemoryStorage()..cowries = 540;
+      storage.boosters[BoosterType.hint] = 2;
+      final ads = _FakeAdMobService();
+      final container = await _pumpProvidedScreen(
+        tester, storage: storage, ads: ads, child: const ShopScreen(),
+      );
+      addTearDown(container.dispose);
+      container.read(monetizationServiceProvider).setOfflineForTesting(true);
+      container.read(monetizationProvider.notifier).refresh();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Power-Ups'));
+      await tester.pumpAndSettle();
+      for (final type in [BoosterType.hint, BoosterType.undo, BoosterType.shuffle, BoosterType.openPath]) {
+        final button = find.byKey(ValueKey('buy-${type.name}'));
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(storage.getBooster(type), type == BoosterType.hint ? 3 : 1);
+      }
+      expect(storage.getCowries(), 0);
+      expect(ads.rewardedPlacements, isEmpty);
+      expect(find.text('Not enough Cowries'), findsNWidgets(4));
+      expect(container.read(gameProvider).hintsUsed, 0);
+    });
+
     testWidgets('Shop Gift allows retry after an unfinished ad', (tester) async {
       final storage = _MemoryStorage();
       final ads = _FakeAdMobService()..rewardedCompleter = Completer<bool>();
@@ -985,7 +1047,7 @@ void main() {
       ads.rewardedCompleter = null;
       await tester.tap(find.text('Watch Ad'));
       await tester.pumpAndSettle();
-      expect(storage.getCowries(), 25);
+      expect(storage.getCowries(), 40);
     });
 
     testWidgets('Shop Gift shows remaining claims and blocks the fourth claim',
@@ -1023,7 +1085,7 @@ void main() {
         RewardedPlacement.smallShopReward,
         RewardedPlacement.smallShopReward,
       ]);
-      expect(storage.getCowries(), 50);
+      expect(storage.getCowries(), 80);
     });
 
     testWidgets('reward is granted only after earned callback succeeds',
@@ -1044,7 +1106,7 @@ void main() {
       expect(storage.getCowries(), 0);
       ads.rewardedCompleter!.complete(true);
       await tester.pumpAndSettle();
-      expect(storage.getCowries(), 25);
+      expect(storage.getCowries(), 40);
     });
   });
 }

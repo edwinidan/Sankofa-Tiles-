@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/chapter_data.dart';
+import '../../core/constants/level_challenge.dart';
 import '../../core/constants/level_data.dart';
 import '../../core/scoring/level_scoring.dart';
 import '../../core/router/navigation_helpers.dart';
@@ -247,7 +248,10 @@ class _LevelInfoGrid extends StatelessWidget {
         _InfoPill(label: 'Tiles', value: '${level.tileCount}'),
         _InfoPill(label: 'Layers', value: '${level.layerCount}'),
         _InfoPill(label: 'Pairs', value: '${level.pairCount}'),
-        _InfoPill(label: 'Difficulty', value: level.difficultyCategory),
+        _InfoPill(
+          label: 'Difficulty',
+          value: LevelChallenge.forLevel(levelId).label,
+        ),
       ],
     );
   }

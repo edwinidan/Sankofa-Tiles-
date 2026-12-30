@@ -49,7 +49,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Gye Nyame'), findsOneWidget);
-    expect(find.bySemanticsLabel('Locked Adinkra symbol'), findsWidgets);
+    expect(find.bySemanticsLabel('Locked Adinkra symbol'), findsNothing);
 
     final context = tester.element(find.byType(TilePreviewScreen));
     final container = ProviderScope.containerOf(context);
@@ -61,7 +61,10 @@ void main() {
             );
     await tester.pump();
 
+    expect(find.text('11 tiles collected'), findsOneWidget);
     expect(summary.unlockedSymbols, contains('nea_onnim'));
+    // The strip centers the selected tile after measuring its new width.
+    await tester.pumpAndSettle();
     await tester
         .tap(find.byKey(const ValueKey('tile-preview-thumbnail-nea_onnim')));
     await tester.pumpAndSettle();
@@ -73,6 +76,8 @@ void main() {
 
   testWidgets('preview swipes and thumbnail taps share selected tile',
       (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final initialIndex = kAllTiles.indexWhere((tile) => tile.id == 'gye_nyame');
     final nextTile = kAllTiles[initialIndex + 1];
     final storage = await _storage({
@@ -94,6 +99,17 @@ void main() {
 
     expect(find.text('Gye Nyame'), findsOneWidget);
 
+    final gallery = find.byKey(const ValueKey('tile-preview-page-view'));
+    expect(tester.getSize(gallery).height, greaterThan(300));
+    expect(tester.getTopLeft(find.text('Starter Collection')).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(gallery).dy));
+    await tester.tap(find.byTooltip('Next tile'));
+    await tester.pumpAndSettle();
+    expect(find.text(nextTile.name), findsOneWidget);
+    await tester.tap(find.byTooltip('Previous tile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gye Nyame'), findsOneWidget);
+
     await tester.drag(
       find.byKey(const ValueKey('tile-preview-page-view')),
       const Offset(-500, 0),
@@ -102,6 +118,13 @@ void main() {
 
     expect(find.text(nextTile.name), findsOneWidget);
     expect(find.text('Gye Nyame'), findsNothing);
+
+    await tester.tap(find.text('Heritage'));
+    await tester.pumpAndSettle();
+    expect(find.text(nextTile.name), findsNothing);
+    await tester.tap(find.text('Adinkra'));
+    await tester.pumpAndSettle();
+    expect(find.text(nextTile.name), findsOneWidget);
 
     final gyeNyameThumbnail =
         find.byKey(const ValueKey('tile-preview-thumbnail-gye_nyame'));

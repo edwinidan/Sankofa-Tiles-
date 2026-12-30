@@ -15,6 +15,7 @@ class GameplayButton extends StatelessWidget {
     this.artwork,
     this.explanation,
     this.showLabel = false,
+    this.empty = false,
   }) : assert((icon == null) != (artwork == null));
 
   final double diameter;
@@ -23,6 +24,7 @@ class GameplayButton extends StatelessWidget {
   final IconData? icon;
   final String? artwork, explanation;
   final bool showLabel;
+  final bool empty;
 
   @override
   Widget build(BuildContext context) {
@@ -97,6 +99,23 @@ class GameplayButton extends StatelessWidget {
                             artwork!,
                             width: diameter * .7,
                             height: diameter * .7,
+                          ),
+                        if (empty)
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: context.skin.ink,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: GameMenuTheme.cream),
+                              ),
+                              child: Icon(
+                                Icons.add_rounded,
+                                color: GameMenuTheme.cream,
+                                size: diameter * .30,
+                              ),
+                            ),
                           ),
                       ],
                     ),

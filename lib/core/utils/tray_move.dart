@@ -37,7 +37,7 @@ GameState collectTrayTile(GameState state, TileModel tile) {
     bestStreak: max(streak, state.bestStreak),
     score:
         state.score + (matched ? pairScore + comboBonusForStreak(streak) : 0),
-    canUndo: !full && state.freeUndosRemaining > 0,
+    canUndo: !full,
     status: full ? GameStatus.lost : GameStatus.playing,
   );
 }

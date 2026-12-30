@@ -1,13 +1,17 @@
 import '../../models/tile_model.dart';
 import 'board_solver.dart';
+import '../constants/level_challenge.dart';
 
-int faceDownTileCount(int level) => switch (level) {
-  <= 20 => 0,
-  <= 40 => 2 + (level - 21) ~/ 7,
-  <= 80 => 4 + (level - 41) ~/ 14,
-  <= 120 => 6 + (level - 81) ~/ 14,
-  _ => 8 + ((level - 121) ~/ 20).clamp(0, 4),
-};
+int faceDownTileCount(int level) {
+  if (level <= 20) return 0;
+  final (base, cap) = switch (level) {
+    <= 40 => (2 + (level - 21) ~/ 7, 4),
+    <= 80 => (4 + (level - 41) ~/ 14, 6),
+    <= 120 => (6 + (level - 81) ~/ 14, 8),
+    _ => (8 + (level - 121) ~/ 20, 12),
+  };
+  return (base + LevelChallenge.forLevel(level).extraCovered).clamp(0, cap);
+}
 
 /// Change only the artwork shown on the solved deal, never the tile positions
 /// or symbols. Leave a visible opening pair and a playable back when possible.

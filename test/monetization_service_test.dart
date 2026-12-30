@@ -161,7 +161,7 @@ void main() {
 
     expect(first.completed, isTrue);
     expect(duplicate.status, PurchaseStatus.alreadyOwned);
-    expect(storage.getCowries(), 25);
+    expect(storage.getCowries(), 40);
   });
 
   test('Daily Bonus Chest can be claimed once per day and resets next day',
@@ -222,7 +222,7 @@ void main() {
 
     expect(fourth.status, PurchaseStatus.unavailable);
     expect(nextDay.completed, isTrue);
-    expect(storage.getCowries(), 100);
+    expect(storage.getCowries(), 160);
   });
 
   test('Double Cowries cannot be claimed twice for the same result', () async {

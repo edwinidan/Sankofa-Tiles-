@@ -104,7 +104,7 @@ void main() {
   });
 
   testWidgets(
-      'next symbol preview explains earning it and keeps meaning locked',
+      'collection shows the next level without revealing the symbol',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -112,15 +112,13 @@ void main() {
     await tester.pumpWidget(
         scope(storage, const MaterialApp(home: TilePreviewScreen())));
     await tester.pumpAndSettle();
-    expect(find.text('Next symbol: Nea Onnim'), findsOneWidget);
-    expect(find.text('Clear Level 4 to add it to your Collection.'),
-        findsOneWidget);
-    await tester.ensureVisible(find.text('Preview symbol'));
+    expect(find.text('10 tiles collected'), findsOneWidget);
+    expect(find.text('Clear Level 4 to unlock your next symbol.'), findsOneWidget);
+    expect(find.text('Preview symbol'), findsNothing);
+    expect(find.textContaining('Nea Onnim'), findsNothing);
+    await tester.drag(find.byType(PageView), const Offset(-400, 0));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Preview symbol'));
-    await tester.pumpAndSettle();
-    expect(find.text('Nea Onnim'), findsOneWidget);
-    expect(find.textContaining('Unlock to read its meaning'), findsOneWidget);
+    expect(find.text('Gye Nyame'), findsOneWidget);
     expect(find.text('He who does not know'), findsNothing);
     expect(tester.takeException(), isNull);
   });

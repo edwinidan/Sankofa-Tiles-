@@ -57,6 +57,7 @@ class GameState {
   final int automaticRefreshes;
   final bool recoveryNeeded;
   final bool canUndo;
+  final int extraUndosUsed;
   final int freeUndosRemaining;
   final String? blockedTileUid;
   final Set<String> blockingTileUids;
@@ -84,6 +85,7 @@ class GameState {
     this.automaticRefreshes = 0,
     this.recoveryNeeded = false,
     this.canUndo = false,
+    this.extraUndosUsed = 0,
     this.freeUndosRemaining = 1,
     this.blockedTileUid,
     this.blockingTileUids = const {},
@@ -167,6 +169,7 @@ class GameState {
     int? automaticRefreshes,
     bool? recoveryNeeded,
     bool? canUndo,
+    int? extraUndosUsed,
     int? freeUndosRemaining,
     String? blockedTileUid,
     bool clearBlockedTile = false,
@@ -197,6 +200,7 @@ class GameState {
     automaticRefreshes: automaticRefreshes ?? this.automaticRefreshes,
     recoveryNeeded: recoveryNeeded ?? this.recoveryNeeded,
     canUndo: canUndo ?? this.canUndo,
+    extraUndosUsed: extraUndosUsed ?? this.extraUndosUsed,
     freeUndosRemaining: freeUndosRemaining ?? this.freeUndosRemaining,
     blockedTileUid: clearBlockedTile
         ? null
